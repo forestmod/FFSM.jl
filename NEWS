@@ -1,0 +1,18 @@
+FFSM++ - French Forest Sector model
+Info: http://ffsm-project.org
+
+GIT commit logs: http://ffsm-project.org/wiki/en/dev/gitlogfull
+
+***** NEWS *****
+20261202 FFSM.jl: the Julia package moves to its own repository (github.com/forestmod/FFSM.jl), with the reference data in test/data
+20261006 Switched to Julia
+20150203 FFSM++ goes open-source !
+
+
+
+
+
+
+
+
+

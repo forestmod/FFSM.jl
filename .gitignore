@@ -1,0 +1,26 @@
+# editors backup and lock files
+*~
+*.~lock.*
+# Julia environment: a package doesn't commit its Manifest (the projects using FFSM keep their own)
+Manifest.toml
+# model results (in the data folders of the projects, or in test/data when the model is run there)
+*data/output/results/*
+*data/output/maps/asciiGrids/*
+*data/output/maps/colr/*
+*data/output/maps/floatListLayers
+*data/output/maps/integerListLayers
+*data/output/maps/scenarioName
+*data/output/maps/bitmaps/*
+*data/output/maps/cats/*
+*data/output/tables/*
+*data/output/charts/*.pdf
+*data/output/charts/png/*.png
+*data/output/optimisationLog.txt
+*data/output/debugOut.csv
+*data/output/optimisationLogs/*
+*data/output/debugs/*
+*data/output/juliaOut/*
+logs/*
+data/tempInput-*
+!**/00_doNotRemove.txt
+!test/data/output/Manifest.toml
