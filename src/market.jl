@@ -18,6 +18,10 @@
 #   dc  composite demand         [R, SEC]      da  demand from abroad (imp.)  [R, SEC]
 #   rt  regional trade           [r ∈ R, p ∈ ALL, rTo ∈ dest[r]]
 #
+# Optional product data (not in the C++ code)
+#   expcost    exploitation costs of the primary products, by unit of composite supply (default: 0;
+#              an empty product in the data means all the products)                                   [R, PRI]
+#
 # Variables and constraints are created in the order of the C++ code (variables by name, region, product and
 # destination; constraints by equation, region and product), so that Ipopt solves the same problem.
 
@@ -53,11 +57,12 @@ function marketData(m, S::MarketSets)
     return (
         pworld = Containers.@container([p in ALL], gpd("pl", WORLD, p)),                       # world prices
         sigma = Containers.@container([r in R, p in ALL], gpd("sigma", r, p)),                 # price elasticities
-        # primary products: supply and export functions, carbon cost of the harvest, transformations
+        # primary products: supply and export functions, carbon and exploitation costs of the harvest, transformations
         ff = Containers.@container([r in R, p in PRI], gpd("ff", r, p)),
         bb = Containers.@container([r in R, p in PRI], gpd("bb", r, p)),
         Pct = Containers.@container([r in R], gpd("carbonPrice", r, "", DATA_NOW) * ir),
         omega = Containers.@container([r in R, p in PRI], gpd("co2content_products", r, p) / 1000),
+        expcost = Containers.@container([r in R, p in PRI], getOptionalProdData(m, "expcost", r, p)),
         t1 = Containers.@container([r in R, p in PRI], gpd("t1_polCorr", r, p)),
         eta = Containers.@container([r in R, p in PRI], gpd("eta", r, p)),
         a_pr = Containers.@container([r in R, p in PRI, p2 in PRI], gpd("a_pr", r, p, DATA_NOW, p2)),   # p -> p2
@@ -118,8 +123,9 @@ function buildMarketModel(m, S::MarketSets, d)
     @objective(model, Max,
         # consumers' surplus (secondary products)
         sum(d.aa[r, s] * max(0.0, dc[r, s])^((σ[r, s] + 1) / σ[r, s]) - pc[r, s] * dc[r, s] for r in R, s in SEC)
-        # producers' surplus (primary products), net of the carbon cost of the harvest
-        + sum(pc[r, p] * sc[r, p] - (d.bb[r, p] * max(0.0, sc[r, p])^((σ[r, p] + 1) / σ[r, p]) + sc[r, p] * d.omega[r, p] * d.Pct[r])
+        # producers' surplus (primary products), net of the carbon and exploitation costs of the harvest
+        + sum(pc[r, p] * sc[r, p] - (d.bb[r, p] * max(0.0, sc[r, p])^((σ[r, p] + 1) / σ[r, p]) + sc[r, p] * d.omega[r, p] * d.Pct[r]
+                                 + sc[r, p] * d.expcost[r, p])
               for r in R, p in PRI)
         # transformations between primary products
         + sum(pc[r, p2] * d.a_pr[r, p, p2] * sc[r, p] - d.bb[r, p2] * max(0.0, d.a_pr[r, p, p2] * sc[r, p])^((σ[r, p2] + 1) / σ[r, p2])
@@ -167,8 +173,8 @@ function buildMarketModel(m, S::MarketSets, d)
         mkeq3[r in R, p in PRI], dl[r, p] - sl[r, p] + netExports(r, p) - sum(d.a_pr[r, p2, p] * sl[r, p2] for p2 in PRI) == 0
         # [eq 13] Leontief transformation function: demand of primary products by the transformers
         mkeq4[r in R, p in PRI], dl[r, p] - sum(d.a[r, p, s] * sl[r, s] for s in SEC) == 0
-        # [eq 21] supply of the primary products
-        mkeq5[r in R, p in PRI], sc[r, p] - d.ff[r, p] * (pc[r, p] - d.omega[r, p] * d.Pct[r])^σ[r, p] == 0
+        # [eq 21] supply of the primary products (price net of the carbon and exploitation costs)
+        mkeq5[r in R, p in PRI], sc[r, p] - d.ff[r, p] * (pc[r, p] - d.omega[r, p] * d.Pct[r] - d.expcost[r, p])^σ[r, p] == 0
         # [h8, h4] exports of the primary products
         mkeq8[r in R, p in PRI], sa[r, p] / sl[r, p] - ((d.t1[r, p] * pl[r, p]) / ((1 - d.t1[r, p]) * d.pworld[p]))^d.eta[r, p] == 0
         # [h10] composite price of the primary products

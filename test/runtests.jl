@@ -85,6 +85,14 @@ end
     @test FFSM.getTimedData(m, v, 2005) == 1.0
     @test FFSM.getTimedData(m, v, 2030) == 3.0
 
+    # optional product data: value of the product, else the one with an empty product (all the products), else 0
+    optData(p) = FFSM.getOptionalProdData(m, "tOpt", 11001, p)
+    @test optData("hardWRoundW") == 0.0
+    mapinsert!(m.MD.prodDataMap, FFSM.makeKeyProdData("tOpt", 11001, "", ""), [20.0])
+    @test optData("hardWRoundW") == optData("pulpWFuelW") == 20.0
+    mapinsert!(m.MD.prodDataMap, FFSM.makeKeyProdData("tOpt", 11001, "hardWRoundW", ""), [5.0])
+    @test optData("hardWRoundW") == 5.0 && optData("pulpWFuelW") == 20.0
+
     # selling dead timber: it leaves the dead biomass pool and emits as the harvesting of alive trees (forest operations)
     key = (m.SCD.year, 11001, "Fut_Con")
     pool0 = get(m.CBAL.deathBiomassInventory, key, 0.0)

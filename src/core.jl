@@ -274,12 +274,13 @@ function runMarketModule!(m)
             carbonPrice_1 = gpd(m, "carbonPrice", r2, "", previousYear)
             omega = gpd(m, "co2content_products", r2, pp) / 1000
             Pct_1 = carbonPrice_1 * intRate
+            expcost_1 = getOptionalProdData(m, "expcost", r2, pp, previousYear)
             t1_polCorr = cmin(1.0, (t1 - 0.5) * pol_mktStr_s + 0.5)
             gamma = inv > in_1 ? gamma_incr : gamma_decr
             gamma_d = in_d > in_d_1 ? gamma_d_incr : gamma_d_decr
             in_ratio = inv / in_1
             in_d_ratio = useDeathTimber ? cmax(min_in_d, in_d) / cmax(min_in_d, in_d_1) : 1.0
-            ff = sc_1 * ((pc_1 - omega * Pct_1) * pol_s_1)^(-sigma) * in_ratio^gamma * in_d_ratio^gamma_d * pol_s^sigma
+            ff = sc_1 * ((pc_1 - omega * Pct_1 - expcost_1) * pol_s_1)^(-sigma) * in_ratio^gamma * in_d_ratio^gamma_d * pol_s^sigma
             bb = ff^(-1.0 / sigma) * (sigma / (sigma + 1.0))
             spd(m, bb, "bb", r2, pp, DATA_NOW, true)
             spd(m, ff, "ff", r2, pp, DATA_NOW, true)
@@ -576,6 +577,9 @@ function _computeExpectedPrice(curLocPrice, worldCurPrice, worldFutPrice, sl, sa
     return curWPrice * (1 - expCoef) + fullExpWPrice * expCoef
 end
 
+"Expected exploitation cost: the current and the future one, weighted by the type of expectations as the prices"
+_computeExpectedCost(curCost, futCost, expCoef) = curCost * (1 - expCoef) + futCost * expCoef
+
 "Volume/ha of a forest type `year` years after planting (linear interpolation between the expected dc volumes)"
 function getVHaByYear(m, px::Pixel, ft::Int, year::Integer, extraBiomass_ratio::Float64, regId::Integer)
     c = m.core
@@ -666,9 +670,9 @@ function runManagementModule!(m)
         end
 
         # regional values used in the pixel loop (pure look-ups, cached for performance)
-        prices = Dict{Tuple{Int,Int},NTuple{4,Float64}}()   # (pp, year of cumTp) -> (pol_s_fut, worldFutPrice)
+        prices = Dict{Tuple{Int,Int},NTuple{3,Float64}}()   # (pp, year of cumTp) -> (pol_s_fut, worldFutPrice, expcost_fut)
         pinfo = [(gpd(m, "pol_mktDirInt_s", regId, pp), gpd(m, "pl", regId, pp), gpd(m, "pl", WL2, pp),
-                  gpd(m, "sl", regId, pp), gpd(m, "sa", regId, pp)) for pp in c.priProducts]
+                  gpd(m, "sl", regId, pp), gpd(m, "sa", regId, pp), getOptionalProdData(m, "expcost", regId, pp)) for pp in c.priProducts]
         fhf = [gfd(m, "finalHarvestFlag", regId, ft, dc) for ft in fTypes, dc in dClasses]
         co2inv = [gfd(m, "co2content_inventory", r2, ft, "", DATA_NOW) / 1000 for ft in fTypes]
         appm = [aps(m, pp, ft, dc) for pp in c.priProducts, ft in fTypes, dc in dClasses]
@@ -680,7 +684,7 @@ function runManagementModule!(m)
                 pp = c.priProducts[pi]
                 pol_s_fut = gpd(m, "pol_mktDirInt_s", regId, pp, fy)
                 worldFut = gpd(m, "pl", WL2, pp, fy)
-                v = (pol_s_fut, worldFut, 0.0, 0.0)
+                v = (pol_s_fut, worldFut, getOptionalProdData(m, "expcost", regId, pp, fy))
                 prices[k] = v
             end
             return v
@@ -734,12 +738,13 @@ function runManagementModule!(m)
                     cumTp_u = px.cumTp_exp[j][u]
                     fy = yint(thisYear + cumTp_u)
                     for pi in eachindex(c.priProducts)
-                        pol_s, plv, plw, sl, sa = pinfo[pi]
-                        pol_s_fut, worldFutPrice0, _, _ = futPrices(pi, fy)
+                        pol_s, plv, plw, sl, sa, expcost = pinfo[pi]
+                        pol_s_fut, worldFutPrice0, expcost_fut = futPrices(pi, fy)
                         pl = plv * pol_s
                         worldCurPrice = plw * pol_s * pol_s
                         worldFutPrice = worldFutPrice0 * pol_s_fut
-                        pw_exp_v[pi] = _computeExpectedPrice(pl, worldCurPrice, worldFutPrice, sl, sa, px.expTypePrices)
+                        pw_exp_v[pi] = _computeExpectedPrice(pl, worldCurPrice, worldFutPrice, sl, sa, px.expTypePrices) -
+                                       _computeExpectedCost(expcost, expcost_fut, px.expTypePrices)
                     end
                     # timber value of the ft/dc: share-weighted allocation of its volume to the products (the best product when all shares are 1)
                     timberValue, usedShare = shareWeightedTimberValue(pw_exp_v, view(appm, :, j, u))
@@ -830,7 +835,8 @@ function runManagementModule!(m)
                             worldFutPrice = gpd(m, "pl", WL2, pp, yint(thisYear + cumTp_u))
                             sl = gpd(m, "sl", regId, pp)
                             sa = gpd(m, "sa", regId, pp)
-                            pw_exp_v[pi] = _computeExpectedPrice(pl, worldCurPrice, worldFutPrice, sl, sa, px.expTypePrices)
+                            pw_exp_v[pi] = _computeExpectedPrice(pl, worldCurPrice, worldFutPrice, sl, sa, px.expTypePrices) -
+                                           _computeExpectedCost(pinfo[pi][6], futPrices(pi, yint(thisYear + cumTp_u))[3], px.expTypePrices)
                         end
                         # as in the non-Hartman case: share-weighted allocation of the volume to the products
                         # (the C++ code added the pickling term once for each obtainable product)
@@ -1546,7 +1552,8 @@ function computeEconomicBalances!(m)
             Pct = carbonPrice * intRate
             omega = gpd(m, "co2content_products", regId, p) / 1000
             bb = gpd(m, "bb", regId, p)
-            surplus_prod = pc * sc - (bb * sc^((sigma + 1) / sigma) + sc * omega * Pct)
+            expcost = getOptionalProdData(m, "expcost", regId, p)
+            surplus_prod = pc * sc - (bb * sc^((sigma + 1) / sigma) + sc * omega * Pct + sc * expcost)
             spd(m, polBal_mktDirInt_s, "polBal_mktDirInt_s", regId, p, DATA_NOW, true)
             spd(m, surplus_prod, "surplus_prod", regId, p, DATA_NOW, true)
         end

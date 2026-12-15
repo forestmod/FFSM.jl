@@ -740,6 +740,19 @@ function getProdData(m, type_h::AbstractString, regId_h::Integer, prodId_h::Abst
     return value
 end
 
+"""
+Value of an optional product parameter for a single product in a level 2 region: the value given for that product
+or, if there is none, the value given with an empty product (valid for all the products). It returns `default`
+(without messages) if the parameter is not in the data at all.
+"""
+function getOptionalProdData(m, type_h::AbstractString, regId_h::Integer, prodId_h::AbstractString, year::Integer = DATA_NOW; default::Real = 0.0)
+    for p in (prodId_h, "")
+        vs = prefixValues(m.MD.prodDataMap, type_h, regId_h, p)
+        isempty(vs) || return sum(getTimedData(m, v, year) for v in vs)
+    end
+    return Float64(default)
+end
+
 function getForData(m, type_h::AbstractString, regId_h::Integer, forType_h::AbstractString, freeDim_h::AbstractString, year::Integer = DATA_NOW)
     MD = m.MD
     value = 0.0
