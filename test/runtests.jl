@@ -1,7 +1,7 @@
 # Tests of FFSM. Run with:  julia --project=. -e 'using Pkg; Pkg.test()'
 #
 # 1. unit tests of the helpers, a short run of the debug scenario and the random seeding (this file);
-# 2. scenario tests on test/data/ffsm_tests.ods (all the t_* scenarios, each run once):
+# 2. scenario tests (all the t_* scenarios, each run once), on an input file built from test/data/ffsmInput.ods:
 #    behaviour_tests.jl, direction and magnitude of the effect of each scenario, accounting identities.
 #
 # Environment variables:
@@ -32,6 +32,21 @@ using StableRNGs: StableRNG
     @test all(0 <= truncatedNormalDraw(StableRNG(1), 0.1, 0.5, 0.0, 1.0) <= 1 for _ in 1:1000)
     @test truncatedNormalDraw(StableRNG(1), 0.0, 0.0, 0.0, 1.0) == 0.0
     @test truncatedNormalDraw(StableRNG(1), 1.0, 0.0, 0.0, 1.0) == 1.0
+
+    # net price of the supply: without exploitation costs the plain difference, with them never zero or negative
+    net(pc, cost) = FFSM.netSupplyPrice(pc, 1.0, cost)
+    @test net(100.0, 0.0) == 99.0 && net(0.5, 0.0) == -0.5
+    @test net(100.0, 20.0) ≈ 79.0 rtol = 1e-5
+    @test all(0 < net(pc, 20.0) < 0.03 for pc in (0.0, 10.0, 21.0))          # price lower than, or equal to, the costs
+    @test issorted([net(pc, 20.0) for pc in 0.0:0.5:100.0])
+    # actual volume by unit of composite supply: the same as from the quantities, at any supply level
+    let pl = 80.0, pw = 60.0, t1 = 0.3, eta = -2.0
+        for sl in (5.0, 1e-6)
+            sa = sl * ((t1 * pl) / ((1 - t1) * pw))^eta
+            sc = (t1 * sa^((eta - 1) / eta) + (1 - t1) * sl^((eta - 1) / eta))^(eta / (eta - 1))
+            @test FFSM.volumeByCompositeSupply(pl, pw, t1, eta) ≈ (sl + sa) / sc
+        end
+    end
 end
 
 @testset "Map images" begin
@@ -66,7 +81,7 @@ end
 @testset "Short runs of the debug scenario" begin
     # on a copy of the reference data (the package folder can be read-only, and the runs write their outputs)
     inputFile = copyExampleData(joinpath(mktempdir(; prefix = "ffsm_debug_"), "data"))
-    @test !isfile(joinpath(dirname(inputFile), "ffsm_tests.ods")) && isdir(joinpath(dirname(inputFile), "output", "results"))
+    @test !isdir(joinpath(dirname(inputFile), "gis", "tests")) && isdir(joinpath(dirname(inputFile), "output", "results"))
     run(settings...) = runModel(inputFile, "debug"; settings = Dict{String,Any}("simulationYears" => 1, "outputLevel" => 0, settings...))
     expTypes(m) = [px.expType for px in m.GIS.pxVector if px.l2region !== nothing]
     m = run()
@@ -92,6 +107,17 @@ end
     @test optData("hardWRoundW") == optData("pulpWFuelW") == 20.0
     mapinsert!(m.MD.prodDataMap, FFSM.makeKeyProdData("tOpt", 11001, "hardWRoundW", ""), [5.0])
     @test optData("hardWRoundW") == 5.0 && optData("pulpWFuelW") == 20.0
+
+    # forToProd `share`: the timber of a mixed forest type is half hardwood and half softwood, or all pulpwood
+    share(ft, ps...) = FFSM.getProdGroupShare(m.MD, collect(String, ps), ft, "50")
+    for ft in ("Fut_Mix", "Mel_Mix")
+        @test share(ft, "hardWRoundW") == share(ft, "softWRoundW") == 0.5
+        @test share(ft, "hardWRoundW", "softWRoundW") == share(ft, "pulpWFuelW") == share(ft, "hardWRoundW", "pulpWFuelW") == 1.0
+    end
+    @test share("Fut_Con", "softWRoundW") == 1.0 && share("Fut_Con", "hardWRoundW") == 0.0
+    # its value is the mean of the two prices, if higher than the one of the pulpwood
+    @test all(FFSM.shareWeightedTimberValue([60.0, 100.0, 20.0], [0.5, 0.5, 1.0]) .≈ (80.0, 1.0))
+    @test all(FFSM.shareWeightedTimberValue([60.0, 100.0, 70.0], [0.5, 0.5, 1.0]) .≈ (85.0, 1.0))
 
     # selling dead timber: it leaves the dead biomass pool and emits as the harvesting of alive trees (forest operations)
     key = (m.SCD.year, 11001, "Fut_Con")

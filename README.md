@@ -124,8 +124,8 @@ Every new Julia process compiles the model first (about 30–60 s): to run many 
 | `src/run.jl` | init levels, yearly scheduler, command line, `copyExampleData` | `Init`, `Scheduler`, `ThreadManager`, `main` |
 | `ffsm.jl`, `run_single_scenario.sh` | command line entry point and script to run a scenario | `ffsm` binary |
 | `test/runtests.jl` | test suite entry point (see [Tests](#tests)) | |
-| `test/data/` | reference data of the model for France (`ffsmInput.ods`, `gis/`, output skeleton) and the test input (`ffsm_tests.ods`, `scenarios/`, `gis/tests/`) | `data/` |
-| `test/build_test_input.jl`, `test/test_layers.jl` | generators of the test input file and of the synthetic test layers | |
+| `test/data/` | reference data of the model for France (`ffsmInput.ods`, `gis/`, output skeleton) and the test layers (`gis/tests/`) | `data/` |
+| `test/build_test_input.jl`, `test/test_layers.jl` | generators of the test input file (at each run of the tests, from `ffsmInput.ods`) and of the synthetic test layers | |
 | `test/compare_outputs.jl` | compares the outputs of two runs (e.g. C++ vs Julia) | |
 | `doc/port_to_julia/` | notes on the port from C++ (feasibility, status, test suite) | |
 
@@ -212,7 +212,7 @@ FFSM_TESTS=t_base,t_pathogen julia --project=. test/behaviour_tests.jl
 
 - `runtests.jl`: unit tests of the helpers, short runs of the `debug` scenario of `test/data/ffsmInput.ods`,
   random seeding (`randomSeed`, `newRandomSeed`) and `initialRandomShuffle`;
-- `behaviour_tests.jl`: the 46 `t_*` scenarios of `test/data/ffsm_tests.ods` (2 regions, 2013–2020, one
+- `behaviour_tests.jl`: the 48 `t_*` scenarios of `test/build_test_input.jl` (2 regions, 2013–2020, one
   change each: settings, forData/prodData/forToProd/pathRules overrides, GIS layers, output options). It
   checks the accounting identities and that each change moves the model in the expected direction with a
   reasonable magnitude.
@@ -223,10 +223,11 @@ The tests run on copies of the data in temporary folders, never in `test/data`. 
 The tests that compared the outputs with the C++ binary (`exact_tests.jl` and the reference outputs) were
 removed after v0.2, when the model stopped using the C++-compatible random numbers.
 
-After a change of the scenarios (`test/build_test_input.jl`) or of `test/data/ffsmInput.ods`:
+The input file of the scenarios is built at each run of the tests from `test/data/ffsmInput.ods`, so a change of
+the reference data is used by the tests without other steps. To look at it:
 
 ```bash
-julia --project=. test/build_test_input.jl            # needs zip and LibreOffice (soffice)
+julia --project=. test/build_test_input.jl myfolder   # writes myfolder/ffsm_tests.ods
 ```
 
 See [doc/port_to_julia/tests.md](doc/port_to_julia/tests.md) for the scenarios, what is checked and the

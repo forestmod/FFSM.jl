@@ -1,4 +1,4 @@
-# Generator of the synthetic spatial layers used by some test scenarios of test/data/ffsm_tests.ods.
+# Generator of the synthetic spatial layers used by some test scenarios of test/build_test_input.jl.
 #
 # The layers are derived (deterministically) from the master grids of the model data folder and are stored,
 # committed, in test/data/gis/tests/<name>/: the tests and the C++ reference script copy them from there.

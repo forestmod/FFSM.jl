@@ -3,7 +3,9 @@
 using FFSM
 using FFSM: getForData, getProdData, getRegion, regPixels, DIAM_ALL, vSum
 
-const TEST_SRC = joinpath(@__DIR__, "data")                    # also ffsm_tests.ods, scenarios/*.csv, gis/tests/
+include("build_test_input.jl")       # TestInput: the test input file, built from the reference one
+
+const TEST_SRC = joinpath(@__DIR__, "data")                    # the reference data, and the test layers in gis/tests/
 const MODEL_DATA = TEST_SRC                                    # model data folder (ffsmInput.ods, gis, output skeleton)
 const TEST_INPUT = "ffsm_tests.ods"
 
@@ -30,17 +32,15 @@ end
     prepareTestDataDir(dest)
 
 Create in `dest` a complete data folder for the test scenarios: the model gis data and output skeleton,
-the test input file, the scenario csv settings and the synthetic test layers (test/data/gis/tests, written by
-test/test_layers.jl). Returns the input file path.
+the test input file and the scenario csv settings (built from the reference ffsmInput.ods by
+test/build_test_input.jl) and the synthetic test layers (test/data/gis/tests, written by test/test_layers.jl). Returns the input file path.
 """
 function prepareTestDataDir(dest)
     copyDataTree(joinpath(MODEL_DATA, "gis"), joinpath(dest, "gis"))
     copyDataTree(joinpath(MODEL_DATA, "output"), joinpath(dest, "output"); skeletonOnly = true)
     mkpath(joinpath(dest, "cachedInput"))
-    cp(joinpath(TEST_SRC, TEST_INPUT), joinpath(dest, TEST_INPUT); force = true)
-    cp(joinpath(TEST_SRC, "scenarios"), joinpath(dest, "scenarios"); force = true)
     cp(joinpath(TEST_SRC, "gis", "tests"), joinpath(dest, "gis", "tests"); force = true)
-    return joinpath(dest, TEST_INPUT)
+    return TestInput.buildTestInput(dest)
 end
 
 """
@@ -67,9 +67,7 @@ end
 
 "The t_* scenarios of the test input file"
 function testScenarios()
-    t = FFSM.loadInput(joinpath(TEST_SRC, TEST_INPUT), TEST_SRC * "/")
-    sc = only(filter(x -> x.tableName == "scenarios", t))
-    return [r[1] for r in sc.records if startswith(r[1], "t_")]
+    return [s.id for s in TestInput.scenarios()]
 end
 
 # --- cached runs (each scenario is run once per test session) ---

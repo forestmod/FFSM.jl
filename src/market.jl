@@ -19,8 +19,11 @@
 #   rt  regional trade           [r ∈ R, p ∈ ALL, rTo ∈ dest[r]]
 #
 # Optional product data (not in the C++ code)
-#   expcost    exploitation costs of the primary products, by unit of composite supply (default: 0;
-#              an empty product in the data means all the products)                                   [R, PRI]
+#   expcost    exploitation costs of the primary products, by m³ of actual supply sl + sa (default: 0; an empty
+#              product in the data means all the products). The market works with composite quantities, so it uses
+#              `expcost_comp`, the same cost by unit of composite supply, computed every year before the
+#              optimisation (see `volumeByCompositeSupply()`). The supply of a product whose price doesn't cover
+#              the costs goes (almost) to zero, see `netSupplyPrice()`.                              [R, PRI]
 #
 # Variables and constraints are created in the order of the C++ code (variables by name, region, product and
 # destination; constraints by equation, region and product), so that Ipopt solves the same problem.
@@ -48,6 +51,36 @@ function MarketSets(m)
         getIntSetting(m, "worldCodeLev2"))
 end
 
+"""
+    volumeByCompositeSupply(pl, pworld, t1, eta)
+
+Actual volume (local supply + exports) by unit of composite supply, i.e. (sl + sa) / sc. It depends only on the ratio
+between exports and local supply, given by the prices (mkeq8), and not on the level of the supply.
+"""
+function volumeByCompositeSupply(pl, pworld, t1, eta)
+    r = ((t1 * pl) / ((1 - t1) * pworld))^eta                      # sa / sl
+    e = (eta - 1) / eta
+    return (1 + r) / (t1 * r^e + (1 - t1))^(1 / e)
+end
+
+# Lower bound of the net price of the supply, as share of the exploitation cost
+const MIN_NET_PRICE = 1e-3
+
+"""
+    netSupplyPrice(pc, carbonCost, expcost)
+
+Composite price net of the carbon and exploitation costs, as used in the supply function (all by unit of composite
+supply). With exploitation costs it is a smooth version of `max(net price, MIN_NET_PRICE * expcost)`: when the price
+doesn't cover the costs the supply is almost zero, but still defined (and differentiable) for the solver.
+Without exploitation costs it is the simple difference.
+"""
+function netSupplyPrice(pc, carbonCost, expcost)
+    net = pc - carbonCost - expcost
+    expcost > 0 || return net
+    f = MIN_NET_PRICE * expcost
+    return f + ((net - f) + sqrt((net - f)^2 + f^2)) / 2
+end
+
 "The data of the market problem of the current year, as containers indexed by region and products"
 function marketData(m, S::MarketSets)
     (; R, dest, PRI, SEC, ALL, OTH, COMBS, WORLD) = S
@@ -62,7 +95,7 @@ function marketData(m, S::MarketSets)
         bb = Containers.@container([r in R, p in PRI], gpd("bb", r, p)),
         Pct = Containers.@container([r in R], gpd("carbonPrice", r, "", DATA_NOW) * ir),
         omega = Containers.@container([r in R, p in PRI], gpd("co2content_products", r, p) / 1000),
-        expcost = Containers.@container([r in R, p in PRI], getOptionalProdData(m, "expcost", r, p)),
+        expcost = Containers.@container([r in R, p in PRI], gpd("expcost_comp", r, p)),         # by composite unit
         t1 = Containers.@container([r in R, p in PRI], gpd("t1_polCorr", r, p)),
         eta = Containers.@container([r in R, p in PRI], gpd("eta", r, p)),
         a_pr = Containers.@container([r in R, p in PRI, p2 in PRI], gpd("a_pr", r, p, DATA_NOW, p2)),   # p -> p2
@@ -173,8 +206,8 @@ function buildMarketModel(m, S::MarketSets, d)
         mkeq3[r in R, p in PRI], dl[r, p] - sl[r, p] + netExports(r, p) - sum(d.a_pr[r, p2, p] * sl[r, p2] for p2 in PRI) == 0
         # [eq 13] Leontief transformation function: demand of primary products by the transformers
         mkeq4[r in R, p in PRI], dl[r, p] - sum(d.a[r, p, s] * sl[r, s] for s in SEC) == 0
-        # [eq 21] supply of the primary products (price net of the carbon and exploitation costs)
-        mkeq5[r in R, p in PRI], sc[r, p] - d.ff[r, p] * (pc[r, p] - d.omega[r, p] * d.Pct[r] - d.expcost[r, p])^σ[r, p] == 0
+        # [eq 21] supply of the primary products (price net of the carbon and exploitation costs, almost zero if negative)
+        mkeq5[r in R, p in PRI], sc[r, p] - d.ff[r, p] * netSupplyPrice(pc[r, p], d.omega[r, p] * d.Pct[r], d.expcost[r, p])^σ[r, p] == 0
         # [h8, h4] exports of the primary products
         mkeq8[r in R, p in PRI], sa[r, p] / sl[r, p] - ((d.t1[r, p] * pl[r, p]) / ((1 - d.t1[r, p]) * d.pworld[p]))^d.eta[r, p] == 0
         # [h10] composite price of the primary products
@@ -195,10 +228,16 @@ function buildMarketModel(m, S::MarketSets, d)
     return model
 end
 
+# Ipopt options tried, in order, only when the market of a year is not solved with the default ones. With a large
+# yearly change of the supply (e.g. the end of the dead timber of a windstorm, -92% of softwood) the values of the
+# previous year are a poor starting point, and the default algorithm can diverge even if the problem has a solution
+const FALLBACK_OPTIONS = [["mu_strategy" => "adaptive"], ["mu_strategy" => "monotone", "nlp_scaling_method" => "none"]]
+
 """
     solveMarket!(m)
 
-Build and solve the market equilibrium of the current year. The optimal values are stored in the product data
+Build and solve the market equilibrium of the current year, trying again with the `FALLBACK_OPTIONS` if it is not
+solved. The optimal values are stored in the product data
 (as Opt::finalize_solution()). Returns (solved, iterations, objective).
 """
 function solveMarket!(m)
@@ -223,8 +262,18 @@ function solveMarket!(m)
     flush(stdout)   # keep the order with the (C level) Ipopt output
     optimize!(model)
     Libc.flush_cstdio()
-
     solved = termination_status(model) == MOI.LOCALLY_SOLVED
+    for opts in FALLBACK_OPTIONS
+        solved && break
+        msgOut(MSG_WARNING, "The market of year $(m.SCD.year) is not solved ($(termination_status(model))), trying again with $(join(("$k = $v" for (k, v) in opts), ", ")).")
+        flush(stdout)
+        for (k, v) in opts
+            set_attribute(model, k, v)
+        end
+        optimize!(model)          # from the same starting point
+        Libc.flush_cstdio()
+        solved = termination_status(model) == MOI.LOCALLY_SOLVED
+    end
     objv = objective_value(model)
     println("\n\nObjective value")
     @printf("f(x*) = %e\n", objv)

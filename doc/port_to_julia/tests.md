@@ -38,9 +38,8 @@ skeleton, the test input file, the scenario csv files and the synthetic test lay
 
 | File | Content |
 |---|---|
-| `test/data/ffsm_tests.ods` | test input file: `test/data/ffsmInput.ods` plus the `t_*` scenarios and their override sheets (generated) |
-| `test/data/scenarios/t_settingFile.csv` | settings of the `t_settingFile` scenario (generated) |
-| `test/build_test_input.jl` | generator of the two files above: **the scenario definitions are here** |
+| `test/data/ffsmInput.ods` | the reference input file, the only one in the repository |
+| `test/build_test_input.jl` | **the scenario definitions**; builds at each run the test input file `ffsm_tests.ods` (the reference one plus the `t_*` scenarios and their override sheets) and the csv settings of `t_settingFile` |
 | `test/data/gis/tests/` | the synthetic GIS layers used by some scenarios (committed, fixed reference data) |
 | `test/test_layers.jl` | generator of the synthetic GIS layers, run only to change them |
 | `test/common.jl` | data preparation, cached scenario runs, readers and indicators shared by the tests |
@@ -48,19 +47,19 @@ skeleton, the test input file, the scenario csv files and the synthetic test lay
 | `test/reference/<scenario>/` | C++ reference outputs (results, optimisation logs, maps, log of the run) |
 | `test/compare_outputs.jl` | stand-alone comparison of the outputs of two full runs (e.g. `default` C++ vs Julia) |
 
-### Re-generating the input file and the references
+### Generated files and references
 
 ```bash
 cd ffsmj
 julia --project=. test/test_layers.jl                               # only to change the synthetic GIS layers
-julia --project=. test/build_test_input.jl                           # after a change of test/data/ffsmInput.ods or of the scenarios
+julia --project=. test/build_test_input.jl myfolder                  # only to look at the test input file
 julia --project=. test/make_cpp_references.jl ../ffsm                 # all scenarios (C++ binary path), ~10 minutes
 julia --project=. test/make_cpp_references.jl ../ffsm t_base t_mr0    # only some scenarios
 ```
 
-The ODS file is written as XML, zipped with the `zip` tool and then re-saved with LibreOffice headless
-(`soffice --convert-to ods`). The re-save is needed because the unzip code bundled with the C++ model only
-accepts archives whose "version made by" is ≤ 2.0, which Info-ZIP on Unix and the Julia zip packages don't write.
+The test input file is built by the tests at each run, in their temporary data folder, from the reference file
+`test/data/ffsmInput.ods` (the scenario definitions are in `test/build_test_input.jl`): there is nothing to update
+after a change of the reference data. The command above only writes a copy to look at.
 
 ## Design of the test scenarios
 
@@ -183,6 +182,8 @@ reference (relative change vs t_base, 2016 if not stated).
 | t_addDemand | `additionalDemand` 0.3 Mm³ hardwood sawnwood, 11001, in 2015 then 0 (permanent shift) | consumption in 11001 up by 0.05–0.3 Mm³ every year from 2015 (less than 0.3: the price goes up), roughly constant; price up; harvest up | +0.26–0.28 Mm³, price +16% |
 | t_addDemandShock | `additionalDemand` 0.3 in 2015, −0.3 in 2016, then 0 (single-year shock) | same as t_addDemand in 2015; from 2017 extra consumption less than half of t_addDemand; price below t_addDemand. *Broken (`@test_broken`)*: consumption back to the base (±0.02) by 2020 | 2016 price 308 vs 490; +0.083 Mm³ left |
 | t_elasticity | `gamma_*` × 2 | the inventory grows in the base, so harvest up in 2020 (0–20%) | +3% |
+| t_expCost | exploitation costs of 20 €/m³ from 2015, all primary products | supply down (0 to −30%), local prices up (by less than 30 €/m³), costs by composite unit within 5% (1% after the first year) of the ones of the market solution | pulpwood −20%, prices +13 to +27 €/m³ |
+| t_expCostHigh | pulpwood exploitation costs of 100 €/m³ (price about 20) in 2015–2017, then 0 | the market is solved, pulpwood supply less than half, price > 80; the supply recovers as soon as the costs are removed | pulpwood −62% in 2015, +1% in 2018 |
 | t_carbonPrice | carbon price 50 €/tCO2 (market) | harvest down (0 to −20%), inventory carbon stock up, no Hartman income | −0.3% |
 | t_hartmanExo / t_hartmanEndo / t_pickling | + Hartman payments (EXO, ENDO), pickling 0.5 | pixel carbon income > 0, regional expected returns > t_carbonPrice, short-term harvest identical to t_carbonPrice; ENDO ≠ EXO; pickling raises the expected returns | expReturns 556 / 306 / 585 vs 223 |
 | t_windstorm | windstorm maps in 11001, 2016 (zero layers in 2011 and 2017) | additional mortality only in 11001 and only in 2016 (1–30% of the stock); dead timber > 10× base; more dead timber supply and less harvest of alive trees in 2017; less volume in 2020; before 2016 only a small anticipation (< 1%): agents with full expectations read the future mortality layers | harvest −0.2% (2015), −53% (2017) | |

@@ -340,6 +340,34 @@ end
         @test within(relchange(harvest(m, Y_END), harvest(B, Y_END)), 0.0, 0.2)
     end
 
+    # --- exploitation costs ---
+    "ratio between the composite cost used in the market and the one computed with the market solution"
+    costRatio(m, cost, r, p, y) = getProdData(m, "expcost_comp", r, p, y) / (cost * getProdData(m, "st_or", r, p, y) / getProdData(m, "sc", r, p, y))
+    selected("t_expCost") && @testset "t_expCost" begin
+        m = runScenario("t_expCost")
+        checkInvariants(m)
+        PRIMARY = ("hardWRoundW", "softWRoundW", "pulpWFuelW")
+        for p in PRIMARY
+            # nothing changes before the cost, then less supply and higher prices
+            @test prodTot(m, "st_or", p, Y_SHOCK - 1) == prodTot(B, "st_or", p, Y_SHOCK - 1)
+            for y in Y_SHOCK:Y_END
+                @test within(relchange(prodTot(m, "st_or", p, y), prodTot(B, "st_or", p, y)), -0.3, 0.0)
+                @test all(0 < getProdData(m, "pl", r, p, y) - getProdData(B, "pl", r, p, y) < 1.5 * 20 for r in REGIONS)
+                # cost by m³ -> by composite unit with the previous year prices: a good approximation
+                @test all(abs(costRatio(m, 20.0, r, p, y) - 1) < (y == Y_SHOCK ? 0.05 : 0.01) for r in REGIONS)
+            end
+        end
+    end
+    selected("t_expCostHigh") && @testset "t_expCostHigh" begin
+        m = runScenario("t_expCostHigh")         # the market is solved also when the costs are higher than the price
+        checkInvariants(m)
+        pulp(m, y) = prodTot(m, "st_or", "pulpWFuelW", y)
+        @test all(pulp(m, y) < 0.5 * pulp(B, y) for y in 2015:2017)
+        @test all(getProdData(m, "pl", r, "pulpWFuelW", y) > 80 for r in REGIONS, y in 2015:2017)
+        # without costs the supply recovers immediately
+        @test all(abs(relchange(pulp(m, y), pulp(B, y))) < 0.05 for y in 2018:Y_END)
+    end
+
     # --- carbon ---
     selected("t_carbonPrice") && @testset "t_carbonPrice" begin
         m = runScenario("t_carbonPrice")

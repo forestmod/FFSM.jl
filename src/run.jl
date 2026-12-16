@@ -202,7 +202,7 @@ function main(args::Vector{String} = ARGS)
 end
 
 "Files and folders of `test/data` used only by the test suite, not copied by `copyExampleData`"
-const TEST_ONLY_DATA = ("ffsm_tests.ods", "scenarios", joinpath("gis", "tests"))
+const TEST_ONLY_DATA = (joinpath("gis", "tests"),)
 
 """
     copyExampleData(dest = "data"; force = false)

@@ -274,16 +274,38 @@ function runMarketModule!(m)
             carbonPrice_1 = gpd(m, "carbonPrice", r2, "", previousYear)
             omega = gpd(m, "co2content_products", r2, pp) / 1000
             Pct_1 = carbonPrice_1 * intRate
-            expcost_1 = getOptionalProdData(m, "expcost", r2, pp, previousYear)
             t1_polCorr = cmin(1.0, (t1 - 0.5) * pol_mktStr_s + 0.5)
+            # exploitation costs: from m³ to units of composite supply, with the local prices of the previous year
+            expcost = getOptionalProdData(m, "expcost", r2, pp)
+            expcost_1 = getOptionalProdData(m, "expcost", r2, pp, previousYear)
+            expcost_comp = expcost == 0 ? 0.0 : expcost * volumeByCompositeSupply(
+                gpd(m, "pl", r2, pp, previousYear), gpd(m, "pl", c.WL2, pp), t1_polCorr, gpd(m, "eta", r2, pp))
             gamma = inv > in_1 ? gamma_incr : gamma_decr
             gamma_d = in_d > in_d_1 ? gamma_d_incr : gamma_d_decr
             in_ratio = inv / in_1
             in_d_ratio = useDeathTimber ? cmax(min_in_d, in_d) / cmax(min_in_d, in_d_1) : 1.0
-            ff = sc_1 * ((pc_1 - omega * Pct_1 - expcost_1) * pol_s_1)^(-sigma) * in_ratio^gamma * in_d_ratio^gamma_d * pol_s^sigma
+            net_1 = pc_1 - omega * Pct_1
+            if expcost_1 > 0 && thisYear > getIntSetting(m, "initialOptYear")
+                # the supply of the previous year is computed again from its supply function: when the price doesn't cover
+                # the costs it is almost zero, and the market solution is not precise enough to calibrate the function.
+                # In this way the supply recovers when the price increases or the costs decrease
+                net_1 = netSupplyPrice(pc_1, omega * Pct_1, gpd(m, "expcost_comp", r2, pp, previousYear))
+                sc_1 = gpd(m, "ff", r2, pp, previousYear) * net_1^gpd(m, "sigma", r2, pp, previousYear)
+            elseif expcost_1 > 0
+                # first year: the observed supply already includes the costs, unless they are higher than the observed
+                # price (then the supply is calibrated on the price before the costs, and it goes almost to zero)
+                expcost_comp_1 = expcost_1 * (gpd(m, "sl", r2, pp, previousYear) + gpd(m, "sa", r2, pp, previousYear)) / sc_1
+                if net_1 > expcost_comp_1
+                    net_1 = netSupplyPrice(pc_1, omega * Pct_1, expcost_comp_1)
+                else
+                    msgOut(MSG_WARNING, "The exploitation costs of $pp in region $r2 ($expcost_1) are higher than its initial price: its supply will be close to zero.")
+                end
+            end
+            ff = sc_1 * (net_1 * pol_s_1)^(-sigma) * in_ratio^gamma * in_d_ratio^gamma_d * pol_s^sigma
             bb = ff^(-1.0 / sigma) * (sigma / (sigma + 1.0))
             spd(m, bb, "bb", r2, pp, DATA_NOW, true)
             spd(m, ff, "ff", r2, pp, DATA_NOW, true)
+            spd(m, expcost_comp, "expcost_comp", r2, pp, DATA_NOW, true)
             spd(m, sigma, "sigma", r2, pp, DATA_NOW, true)
             spd(m, t1_polCorr, "t1_polCorr", r2, pp, DATA_NOW, true)
         end
@@ -1552,7 +1574,7 @@ function computeEconomicBalances!(m)
             Pct = carbonPrice * intRate
             omega = gpd(m, "co2content_products", regId, p) / 1000
             bb = gpd(m, "bb", regId, p)
-            expcost = getOptionalProdData(m, "expcost", regId, p)
+            expcost = gpd(m, "expcost_comp", regId, p)
             surplus_prod = pc * sc - (bb * sc^((sigma + 1) / sigma) + sc * omega * Pct + sc * expcost)
             spd(m, polBal_mktDirInt_s, "polBal_mktDirInt_s", regId, p, DATA_NOW, true)
             spd(m, surplus_prod, "surplus_prod", regId, p, DATA_NOW, true)

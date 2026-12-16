@@ -1,16 +1,20 @@
-# Builds test/data/ffsm_tests.ods, the input file of the test suite, from test/data/ffsmInput.ods:
-# the debug and default scenarios are kept and the t_* test scenarios are added, each with its own
-# (small) override sheets. Also writes test/data/scenarios/t_settingFile.csv.
+# Builds the input files of the test suite from test/data/ffsmInput.ods, the only input file of the repository: the
+# scenarios of the reference file are kept and the t_* test scenarios are added, each with its own (small) override
+# sheets. The settings of the t_settingFile scenario are written to a csv file.
 #
-#   julia --project=. test/build_test_input.jl
+# The tests build these files in their temporary data folder at each run (see prepareTestDataDir() in common.jl),
+# so they always use the current reference data. To look at them, write them to a folder of your choice with:
+#
+#   julia --project=. test/build_test_input.jl myfolder
 #
 # All the t_* scenarios run on the two debug regions (11001, 11002) for 8 years (2013-2020).
 # See doc/port_to_julia/tests.md for the description of each scenario and of what is checked.
 
-using FFSM, EzXML, ZipArchives, Printf  # ZipArchives only to read the master file
+module TestInput
+
+using FFSM, EzXML, ZipArchives, Printf
 
 const MASTER = joinpath(@__DIR__, "data", "ffsmInput.ods")
-const OUTDIR = joinpath(@__DIR__, "data")
 
 # ------------------------------------------------------------------------------
 # Master tables (read with the model's own reader)
@@ -48,11 +52,12 @@ Base.@kwdef struct TestScen
     settings::Vector{Tuple{String,String,Vector{String}}} = Tuple{String,String,Vector{String}}[] # (name, region, values)
     forData::Vector{Tuple{String,String,String,String,Vector{Float64}}} = Tuple{String,String,String,String,Vector{Float64}}[]
     prodData::Vector{Tuple{String,String,String,String,Vector{Float64}}} = Tuple{String,String,String,String,Vector{Float64}}[]
-    forToProd::Union{Nothing,Vector{NTuple{4,String}}} = nothing
+    forToProd::Union{Nothing,Vector{NTuple{5,String}}} = nothing     # (product, forType, dClass, maxYears, share)
     pathRules::Vector{Tuple{String,String,String,Float64,Vector{Float64}}} = Tuple{String,String,String,Float64,Vector{Float64}}[]
     settingFile::String = ""
 end
 
+const F2P_HEADERS = ["product", "forType", "dClass", "maxYears", "share"]
 const COMMON_SETTINGS = [("debugFlag", "", ["TRUE"]), ("simulationYears", "", ["8"]), ("outputLevel", "", ["15"]),
                          ("outDetailedHv", "", ["TRUE"])]
 st(name, vals...; region = "") = (name, region, [string(v) for v in vals])
@@ -60,7 +65,7 @@ st(name, vals...; region = "") = (name, region, [string(v) for v in vals])
 const FTS = ["Fut_Feu", "Fut_Mix", "Fut_Con", "Mel_Feu", "Mel_Mix", "Tail_Feu"]
 const PRI = ["hardWRoundW", "softWRoundW", "pulpWFuelW"]
 const SEC = ["fuelW", "hardWSawnW", "softWSawnW", "plyW", "pulpW", "pannels"]
-f2pMaster() = [(r[1], r[2], r[3], r[4]) for r in table("forToProd").records]
+f2pMaster() = (t = table("forToProd"); cols = [findfirst(==(h), t.headers) for h in F2P_HEADERS]; [Tuple(r[c] for c in cols) for r in t.records])
 
 function scenarios()
     S = TestScen[]
@@ -112,6 +117,9 @@ function scenarios()
         prodData = [("additionalDemand", "11001", "hardWSawnW", "", vcat(zeros(2015 - Y0), [0.3, -0.3, 0.0]))])
     add("t_elasticity", "Doubled supply elasticities to the (alive and dead) inventories";
         prodData = vcat([(p, r, pr, fd, 2 .* v) for g in ("gamma_incr", "gamma_decr", "gamma_d_incr", "gamma_d_decr") for (p, r, pr, fd, v) in masterRows("prodData", g)]))
+    add("t_expCost", "Exploitation costs of 20 EUR/m3 of all the primary products from 2015"; prodData = [("expcost", "11000", "", "", ts(0, 20))])
+    add("t_expCostHigh", "Exploitation costs of the pulpwood of 100 EUR/m3 in 2015-2017, much higher than its price (about 20), then 0";
+        prodData = [("expcost", "11000", "pulpWFuelW", "", vcat(zeros(2015 - Y0), [100.0, 100.0, 100.0, 0.0]))])
     # --- carbon ---
     add("t_carbonPrice", "Carbon price 50 EUR/tCO2 from 2015 (market only, no Hartman payments)"; prodData = [("carbonPrice", "11000", "", "", ts(0, 50))])
     add("t_hartmanExo", "Hartman payments with exogenous reference (EXO), carbon price 50"; settings = [st("flagHartman", "EXO"; region = "11000")], prodData = [("carbonPrice", "11000", "", "", ts(0, 50))])
@@ -121,14 +129,14 @@ function scenarios()
     add("t_windstorm", "Windstorm in 2016 in region 11001 (additional mortality maps)"; settings = [st("spatialDataSubfolder", "gis/tests/windstorm"), st("minShareDeathIn", 0.05)])
     add("t_windstormSto", "Windstorm with dead timber usable for 4 years and halved supply elasticity to dead timber";
         settings = [st("spatialDataSubfolder", "gis/tests/windstorm"), st("minShareDeathIn", 0.05)],
-        forToProd = [(p, ft, dc, "4") for (p, ft, dc, _) in f2pMaster()],
+        forToProd = [(p, ft, dc, "4", sh) for (p, ft, dc, _, sh) in f2pMaster()],
         prodData = [(p, r, pr, fd, 0.5 .* v) for g in ("gamma_d_incr", "gamma_d_decr") for (p, r, pr, fd, v) in masterRows("prodData", g)])
     add("t_pathogen", "Pathogen present in region 11001 from 2014, increasing the Fut_Feu mortality";
         settings = [st("usePathogenModule", "TRUE"), st("pathogenExogenousSpreadModelFolder", "gis/tests/pathogen"), st("pathogenExogenousSpreadModelFileExtension", ".asc")],
         pathRules = [("Fut_Feu", dc, "testpath", 0.5, [0.01, 0.03, 0.06]) for dc in vcat(["0"], string.(10:10:130))])
     add("t_spExplicitFt", "Spatially explicit forest type Fut_Hetre, created from Fut_Feu volumes in region 11001";
         settings = [st("useSpExplicitForestTypes", "TRUE"), st("spExplicitForTypesInputDir", "gis/tests/spExplicit"), st("spExplicitForTypesFileExtension", ".asc")],
-        forData = spExplicitForData(), forToProd = vcat(f2pMaster(), [(p, "Fut_Hetre", dc, my) for (p, ft, dc, my) in f2pMaster() if ft == "Fut_Feu"]))
+        forData = spExplicitForData(), forToProd = vcat(f2pMaster(), [(p, "Fut_Hetre", dc, my, sh) for (p, ft, dc, my, sh) in f2pMaster() if ft == "Fut_Feu"]))
     # --- forest area changes ---
     add("t_areaRel", "Forest area +1% per year (relative method)"; settings = [st("forestAreaChangeMethod", "relative")],
         forData = [("forestChangeAreaIncrementsRel", r, "", "", [0.01]) for r in ("11001", "11002")])
@@ -235,7 +243,7 @@ end
 pathRulesTable(name, rules) = newtable(name, vcat(["forType", "dClass", "path_name", "pres_min"], valueHeaders("year", maximum(length(r[5]) for r in rules))),
     [vcat([r[1], r[2], r[3], r[4]], r[5]) for r in rules])
 
-forToProdTable(name, rows) = newtable(name, ["product", "forType", "dClass", "maxYears"], [[r[1], r[2], r[3], parse(Float64, r[4])] for r in rows])
+forToProdTable(name, rows) = newtable(name, F2P_HEADERS, [[r[1], r[2], r[3], parse(Float64, r[4]), parse(Float64, r[5])] for r in rows])
 
 _lname(n) = nodename(n)
 _attr(n, a) = (for x in attributes(n); nodename(x) == a && return nodecontent(x); end; nothing)
@@ -297,25 +305,13 @@ function buildOds(outfile)
 
     content = sprint(print, doc)
     mkpath(dirname(outfile))
-    # written with the standard zip tool (the C++ model's unzip code only reads classic zip archives),
-    # with the uncompressed mimetype entry first, as required by ODF
-    tmp = mktempdir()
-    for (n, data) in entries
-        endswith(n, "/") && (mkpath(joinpath(tmp, n)); continue)
-        mkpath(dirname(joinpath(tmp, n)))
-        write(joinpath(tmp, n), n == "content.xml" ? content : data)
+    ZipWriter(outfile) do w
+        for (n, data) in entries
+            endswith(n, "/") && continue
+            zip_newfile(w, n; compress = n != "mimetype")      # mimetype not compressed, as required by ODF
+            write(w, n == "content.xml" ? content : data)
+        end
     end
-    out = abspath(outfile)
-    rm(out; force = true)
-    run(Cmd(`zip -q -X -0 $out mimetype`; dir = tmp))
-    run(Cmd(`zip -q -X -r -9 $out . -x mimetype`; dir = tmp))
-    rm(tmp; recursive = true)
-    # re-saved by LibreOffice: a genuine LibreOffice file (and a validity check), whose zip headers can
-    # also be read by the unzip code bundled with the C++ model
-    lo = mktempdir()
-    run(`soffice --headless --norestore -env:UserInstallation=file://$lo/profile --convert-to ods --outdir $lo/out $out`)
-    cp(joinpath(lo, "out", basename(out)), out; force = true)
-    rm(lo; recursive = true)
     return outfile
 end
 
@@ -329,8 +325,15 @@ function writeSettingFile(fn)
     end
 end
 
+"Write the test input file and the csv setting file in the data folder `dest`. Returns the path of the input file"
+function buildTestInput(dest)
+    writeSettingFile(joinpath(dest, "scenarios", "t_settingFile.csv"))
+    return buildOds(joinpath(dest, "ffsm_tests.ods"))
+end
+
+end # module
+
 if abspath(PROGRAM_FILE) == @__FILE__
-    f = buildOds(joinpath(OUTDIR, "ffsm_tests.ods"))
-    writeSettingFile(joinpath(OUTDIR, "scenarios", "t_settingFile.csv"))
-    println("Written ", f, " with ", length(scenarios()), " test scenarios")
+    length(ARGS) == 1 || error("Usage: julia --project=. test/build_test_input.jl <destination folder>")
+    println("Written ", TestInput.buildTestInput(ARGS[1]), " with ", length(TestInput.scenarios()), " test scenarios")
 end
