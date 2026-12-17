@@ -63,7 +63,7 @@ function volumeByCompositeSupply(pl, pworld, t1, eta)
     return (1 + r) / (t1 * r^e + (1 - t1))^(1 / e)
 end
 
-# Lower bound of the net price of the supply, as share of the exploitation cost
+"Lower bound of the net price of the supply, as share of the exploitation cost"
 const MIN_NET_PRICE = 1e-3
 
 """
@@ -228,9 +228,11 @@ function buildMarketModel(m, S::MarketSets, d)
     return model
 end
 
-# Ipopt options tried, in order, only when the market of a year is not solved with the default ones. With a large
-# yearly change of the supply (e.g. the end of the dead timber of a windstorm, -92% of softwood) the values of the
-# previous year are a poor starting point, and the default algorithm can diverge even if the problem has a solution
+"""
+Ipopt options tried, in order, only when the market of a year is not solved with the default ones. With a large
+yearly change of the supply (e.g. the end of the dead timber of a windstorm, -92% of softwood) the values of the
+previous year are a poor starting point, and the default algorithm can diverge even if the problem has a solution
+"""
 const FALLBACK_OPTIONS = [["mu_strategy" => "adaptive"], ["mu_strategy" => "monotone", "nlp_scaling_method" => "none"]]
 
 """

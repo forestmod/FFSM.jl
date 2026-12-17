@@ -7,7 +7,7 @@
 # Environment variables:
 #    FFSM_SKIP_SCENARIOS=1  skip the scenario tests (only the unit tests and the short runs)
 #    FFSM_TESTS=t_a,t_b     run only these scenarios
-# See doc/port_to_julia/tests.md.
+# See docs/src/development/tests.md.
 
 using Test, FFSM
 using FFSM: getMaxPos, getMinPos, createCombinationsVector, fmtg, s2i, s2d, getForData, getProdData, DIAM_ALL,

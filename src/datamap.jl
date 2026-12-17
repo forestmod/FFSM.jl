@@ -4,6 +4,13 @@
 # the keys in the (byte-lexicographic) std::map order: a sorted key vector is (re)built lazily and the
 # result of each prefix query is cached until a new key is inserted.
 
+"""
+    DataMap
+
+Forest or product data: vectors of values (one by year) by key `parameter#region#product#freeDim#` or
+`parameter#region#forType#diameterClass#`. Look-ups are by exact key ([`exactValues`](@ref)) or by the first part of the
+key ([`prefixValues`](@ref)).
+"""
 mutable struct DataMap
     d::Dict{String,Vector{Float64}}
     sortedKeys::Vector{String}
@@ -16,6 +23,7 @@ end
 DataMap() = DataMap(Dict{String,Vector{Float64}}(), String[], true, Dict{String,Vector{Vector{Float64}}}(),
     Dict{Tuple{String,Int,String,String},Union{Nothing,Vector{Float64}}}(), Dict{Tuple{String,Int,String},Vector{Vector{Float64}}}())
 
+"Clear the look-up caches, when keys are added or removed."
 function _clearCaches!(m::DataMap)
     empty!(m.prefixCache)
     empty!(m.exactTCache)
@@ -43,6 +51,7 @@ function mapreplace!(m::DataMap, k::String, v::Vector{Float64})
     return old
 end
 
+"Remove a key and its values."
 function mapdelete!(m::DataMap, k::String)
     haskey(m.d, k) || return false
     delete!(m.d, k)
@@ -52,6 +61,7 @@ function mapdelete!(m::DataMap, k::String)
     return true
 end
 
+"Sort the keys, if some have been added or removed."
 function _ensureSorted!(m::DataMap)
     if !m.sorted
         sort!(m.sortedKeys)   # Julia String ordering is by code units, like std::string::compare

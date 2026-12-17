@@ -5,6 +5,14 @@
 # the pixels (optDc, optFtChosen, optDcChosen) are kept 0-based, as in the C++ code (they are reported
 # as such in the debug output).
 
+"""
+    CoreState
+
+Settings of the model core (`m.core`), read once ([`cacheCoreSettings!`](@ref)) or every year
+([`cacheDynamicSettings!`](@ref)) for performance: years, regions, products, diameter classes (`dClasses`; `pDClasses`
+without the first one), forest types and the options that can change over time.
+`cumOverHarvesting` cumulates the supply corrected because higher than the inventory.
+"""
 mutable struct CoreState
     firstYear::Int
     secondYear::Int
@@ -31,9 +39,13 @@ CoreState() = CoreState(0, 0, 0, 0, Int[], String[], String[], String[], String[
     "", "", false, false, "", 0.0, 0.0, Vector{Vector{Float64}}[])
 
 # convenient handles
+"Short name of [`getProdData`](@ref), with the year before `freeDim`: `gpd(m, par, region, product, year, freeDim)`."
 @inline gpd(m, t, r, p, y = DATA_NOW, fd = "") = getProdData(m, t, r, p, y, fd)
+"Short name of [`getForData`](@ref)."
 @inline gfd(m, t, r, ft, fd, y = DATA_NOW) = getForData(m, t, r, ft, fd, y)
+"Short name of [`setProdData!`](@ref)."
 @inline spd(m, v, t, r, p, y = DATA_NOW, allowCreate = false, fd = "") = setProdData!(m, v, t, r, p, y, allowCreate, fd)
+"Short name of [`setForData!`](@ref)."
 @inline sfd(m, v, t, r, ft, fd, y = DATA_NOW, allowCreate = false) = setForData!(m, v, t, r, ft, fd, y, allowCreate)
 "Share of the volume of the ft/dc usable for the primary product (0 if not possible, `share` column of the forToProd table).
 Where the C++ code used assessProdPossibility() as a 0/1 coefficient."
@@ -64,8 +76,15 @@ end
 "C++ conversion of a double to an int function argument (truncation toward zero)"
 @inline yint(x::Real) = unsafe_trunc(Int, x)
 
+"Pixels of a region, given its id."
 regionPixels(m, regId::Integer) = regPixels(m, getRegion(m.MD, regId))
 
+"""
+    runInitPeriod!(m)
+
+Initial period of the model, without market optimisation: the first year initialises volumes and market, the second one
+runs the forest dynamics and the management with the observed market data.
+"""
 function runInitPeriod!(m)
     cacheCoreSettings!(m)
     cacheDynamicSettings!(m)
@@ -90,6 +109,11 @@ function runInitPeriod!(m)
     printOutput!(m, true)   # Output::print() has earlyPrint=true as default argument
 end
 
+"""
+    runSimulationYear!(m)
+
+One year of simulation: inventory, market, forest dynamics, management, regional sums, carbon and economic balances, output.
+"""
 function runSimulationYear!(m)
     cacheDynamicSettings!(m)
     resetPixelValues!(m)
@@ -108,6 +132,7 @@ function runSimulationYear!(m)
     printOutput!(m, false)
 end
 
+"Read the settings that don't change during the simulation in `m.core`."
 function cacheCoreSettings!(m)
     msgOut(MSG_INFO, "Cashing initial model settings..")
     c = m.core
@@ -125,6 +150,7 @@ function cacheCoreSettings!(m)
     c.l2r = getL2r(m.MD)
 end
 
+"Read the settings that may change every year in `m.core`."
 function cacheDynamicSettings!(m)
     msgOut(MSG_INFO, "Cashing model settings that may change every year..")
     c = m.core
@@ -140,6 +166,12 @@ end
 # Market module
 # ------------------------------------------------------------------------------
 
+"""
+    initMarketModule!(m)
+
+Initial values of the market variables in the second year, from the observed quantities and prices: prices of the
+transformed products, demand of primary products, weights of the composite goods (`q1`, `t1`), composite quantities and prices.
+"""
 function initMarketModule!(m)
     msgOut(MSG_INFO, "Starting market module (init stage)..")
     c = m.core
@@ -219,6 +251,12 @@ function initMarketModule!(m)
     end
 end
 
+"""
+    runMarketModule!(m)
+
+Market of the year: calibration of the supply and demand functions on the previous year, market equilibrium
+([`solveMarket!`](@ref)), then total supply and its split between dead timber and harvest ([`allocateHarvesting!`](@ref)).
+"""
 function runMarketModule!(m)
     msgOut(MSG_INFO, "Starting market module")
     c = m.core
@@ -428,8 +466,15 @@ end
 # Biological (forest resources) module
 # ------------------------------------------------------------------------------
 
+"Average age of the trees of a forest type and diameter class in a pixel."
 getAvgAgeByDc(m, px::Pixel, ft::Int, dc::Int) = dc == length(m.core.dClasses) ? px.cumTp[ft][dc] * 1.2 : (px.cumTp[ft][dc] + px.cumTp[ft][dc+1]) / 2
 
+"""
+    runBiologicalModule!(m)
+
+Forest dynamics of the year in each pixel, by forest type and diameter class: harvest, mortality, growth to the next
+diameter class and regeneration, for both the volumes and the areas.
+"""
 function runBiologicalModule!(m)
     msgOut(MSG_INFO, "Starting resource module..")
     c = m.core
@@ -570,7 +615,7 @@ function runBiologicalModule!(m)
     end
 end
 
-"ModelRegion::getValue(layer, OP_SUM)"
+"Sum of the values of a layer over the pixels of a region"
 function regionLayerSum(m, REG::ModelRegion, layer::AbstractString)
     G = m.GIS
     s = 0.0
@@ -636,6 +681,12 @@ function getVHaByYear(m, px::Pixel, ft::Int, year::Integer, extraBiomass_ratio::
     return volHa_max * (1 - mortCoeff)^time_elapsed * (1 + extraBiomass_ratio)
 end
 
+"""
+    runManagementModule!(m)
+
+Decisions of the forest owners in each pixel: expected returns of each forest type, choice of the forest type to plant on the
+harvested area, and allocation of the managed and natural regeneration areas.
+"""
 function runManagementModule!(m)
     msgOut(MSG_INFO, "Starting management module..")
     c = m.core
@@ -995,6 +1046,7 @@ end
 # Initialisation of pixel values
 # ------------------------------------------------------------------------------
 
+"Share the initial regional volumes among the pixels, in proportion to their area of each forest type."
 function initializePixelVolumes!(m)
     msgOut(MSG_INFO, "Starting initializing pixel-level values")
     c = m.core
@@ -1025,6 +1077,7 @@ function initializePixelVolumes!(m)
     loadExogenousForestLayers!(m, "vol")
 end
 
+"Spatial multipliers of the time of passage from the volumes of the pixels (only with `useSpatialVarPropToVol`): the higher the volume, the faster the growth."
 function assignSpMultiplierPropToVols!(m)
     getBoolSetting(m, "useSpatialVarPropToVol") || return
     c = m.core
@@ -1052,6 +1105,7 @@ function assignSpMultiplierPropToVols!(m)
     end
 end
 
+"Initial carbon stocks (dead biomass and products) and emission counters."
 function initialiseCarbonModule!(m)
     c = m.core
     initialiseEmissionCounters!(m)
@@ -1069,6 +1123,7 @@ function initialiseCarbonModule!(m)
     end
 end
 
+"Create the (empty) inventory of usable dead timber of the last 30 years."
 function initialiseDeathTimber!(m)
     c = m.core
     currentYear = m.SCD.year
@@ -1077,6 +1132,7 @@ function initialiseDeathTimber!(m)
     end
 end
 
+"Initial area of each forest type and diameter class in each pixel, from volumes and volumes per hectare, rescaled to the forest area of the pixel."
 function initializePixelArea!(m)
     msgOut(MSG_INFO, "Starting initializing pixel-level area")
     c = m.core
@@ -1115,6 +1171,12 @@ function initializePixelArea!(m)
     loadExogenousForestLayers!(m, "area")
 end
 
+"""
+    computeCumulativeData!(m)
+
+Cumulated time of passage, volume per hectare and share of trees alive by diameter class in each pixel, with the current
+conditions (`cumTp`, `vHa`, `cumAlive`) and with the ones expected by the owner of the pixel (`cumTp_exp`, `vHa_exp`, `cumAlive_exp`).
+"""
 function computeCumulativeData!(m)
     msgOut(MSG_INFO, "Starting computing some cumulative values..")
     c = m.core
@@ -1234,6 +1296,7 @@ function computeCumulativeData!(m)
     MD.errorLevel = MSG_ERROR
 end
 
+"Start of a year: the volumes and areas of the pixels become the ones of the previous year (`vol_l`, `area_l`) and the yearly values are cleared."
 function resetPixelValues!(m)
     msgOut(MSG_INFO, "Starting resetting pixel level values")
     for regId in m.core.regIds2
@@ -1256,6 +1319,7 @@ function resetPixelValues!(m)
     end
 end
 
+"Time of passage, beta coefficient, mortality, additional mortality and availability coefficient of each pixel in the current year, with all the multipliers applied."
 function cachePixelExogenousData!(m)
     msgOut(MSG_INFO, "Starting cashing on pixel spatial-level exogenous data")
     c = m.core
@@ -1301,7 +1365,7 @@ function cachePixelExogenousData!(m)
     end
 end
 
-"ModelData::getAvailableAliveTimber()"
+"Volume of the alive trees [Mm³] available in a region for at least one of the primary products, with the availability coefficients applied"
 function getAvailableAliveTimber(m, primProd::Vector{String}, regId::Integer)
     MD = m.MD
     toReturn = 0.0
@@ -1318,6 +1382,7 @@ function getAvailableAliveTimber(m, primProd::Vector{String}, regId::Integer)
     return toReturn
 end
 
+"Timber available in each region: by primary product (`in`, `in_deathTimber`), and for each combination of products (bounds of the market problem)."
 function computeInventary!(m)
     msgOut(MSG_INFO, "Starting computing inventary available for this year..")
     c = m.core
@@ -1353,6 +1418,7 @@ function computeInventary!(m)
     end
 end
 
+"Update the forest area layers (`forArea_*`, m²) with the areas of the pixels."
 function updateMapAreas!(m)
     msgOut(MSG_INFO, "Updating map areas..")
     c = m.core
@@ -1384,6 +1450,7 @@ function updateMapAreas!(m)
     end
 end
 
+"Update the layers of the volumes and of the expected returns."
 function updateOtherMapData!(m)
     G = m.GIS
     fTypes = getForTypeIds(m.MD)
@@ -1404,6 +1471,7 @@ function updateOtherMapData!(m)
     end
 end
 
+"Regional forest data from the pixels: volumes, harvest, mortality, areas, expected returns, usable dead timber."
 function sumRegionalForData!(m)
     msgOut(MSG_INFO, "Summing data pixels->region..")
     c = m.core
@@ -1530,6 +1598,7 @@ function sumRegionalForData!(m)
     end
 end
 
+"Register in the carbon logbook the mortality, the harvest, the products and the transport of the year."
 function registerCarbonEvents!(m)
     c = m.core
     for r in c.regIds2
@@ -1559,6 +1628,7 @@ function registerCarbonEvents!(m)
     HWP_eol2energy!(m)
 end
 
+"Producers' and consumers' surpluses and public balances of the market policies (M€)."
 function computeEconomicBalances!(m)
     c = m.core
     MD = m.MD

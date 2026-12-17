@@ -1,6 +1,7 @@
 # Port of ModelData (settings, regions, forest/product data and their regional overriding),
 # ModelRegion and the small data structs.
 
+"Description of a scenario: a row of the `scenarios` table, with the names of its override tables."
 struct ScenarioData
     id::String
     shortDesc::String
@@ -14,6 +15,7 @@ struct ScenarioData
 end
 ScenarioData() = ScenarioData("", "", "", "", "", "", "", "", "")
 
+"A setting: name, values (by year or position, as strings), type, region and comment."
 mutable struct BasicData
     name::String
     values::Vector{String}
@@ -22,6 +24,7 @@ mutable struct BasicData
     comment::String
 end
 
+"A row of the `forToProd` table: a primary product obtainable from a forest type and diameter class, years in which the dead timber is usable for it, and share of the volume usable."
 struct ForToProd
     product::String
     forType::String
@@ -30,6 +33,7 @@ struct ForToProd
     share::Float64      # share of the ft/dc volume usable for this product (e.g. 0.5 for the hard/softwood of the mixed forest types). Optional column, default 1
 end
 
+"A forest type. `memType`: 1 only for the land cover data, 2 normal, 3 spatially explicit. `ereditatedFrom` is the parent type."
 mutable struct ForType
     forTypeId::String
     forLabel::String
@@ -38,6 +42,7 @@ mutable struct ForType
     ereditatedFrom::String
 end
 
+"A row of the `reclRules` table: share of the area of a land cover type that becomes a forest type, in a region."
 mutable struct ReclRule
     regId::Int
     forTypeIn::String
@@ -45,6 +50,7 @@ mutable struct ReclRule
     coeff::Float64
 end
 
+"A row of the `pathRules` table: yearly mortality of a forest type and diameter class due to a pathogen, by years of presence above `pres_min`."
 mutable struct PathRule
     forType::String
     dClass::String
@@ -53,6 +59,12 @@ mutable struct PathRule
     mortCoefficents::Vector{Float64}
 end
 
+"""
+    ModelRegion
+
+A region: world (level 0), country (level 1) or sub-national region (level 2). Residual regions are not modelled.
+`myPixels` are the indices of its pixels and `inResByAnyCombination` the timber available for each combination of primary products.
+"""
 mutable struct ModelRegion
     regId::Int
     regSName::String
@@ -66,10 +78,19 @@ mutable struct ModelRegion
     inResByAnyCombination::Vector{Float64}
 end
 
+"Child regions of a region."
 getChildren(r::ModelRegion, excludeResidual::Bool = true) =
     excludeResidual ? [c for c in r.chRegions if !c.isResidual] : r.chRegions
+"Number of child regions of a region."
 getNChildren(r::ModelRegion, excludeResidual::Bool = true) = length(getChildren(r, excludeResidual))
 
+"""
+    ModelData
+
+The non-spatial data of the model (`m.MD`): input tables, settings, regions, forest types, forest and product data
+(`forDataMap`, `prodDataMap`, see [`DataMap`](@ref)), rules, and the inventory of the usable dead timber by
+(year, region, forest type, diameter class).
+"""
 mutable struct ModelData
     baseDirectory::String
     outputDirname::String
@@ -110,6 +131,7 @@ end
 # Tables & scenarios
 # ------------------------------------------------------------------------------
 
+"Table of the input file with this name."
 function getTable(MD::ModelData, tableName::AbstractString; debugLevel = MSG_CRITICAL_ERROR)
     for t in MD.tables
         t.tableName == tableName && return t
@@ -118,11 +140,13 @@ function getTable(MD::ModelData, tableName::AbstractString; debugLevel = MSG_CRI
     return LLData("", String[], Vector{String}[])
 end
 
+"Names of the scenarios of the input file."
 function getScenarios(MD::ModelData)
     table = getTable(MD, "scenarios")
     return [getData(table, i, "id") for i in 1:nrecords(table)]
 end
 
+"Find the scenario to run in the `scenarios` table."
 function setScenarioData!(m, MD::ModelData)
     table = getTable(MD, "scenarios")
     for i in 1:nrecords(table)
@@ -140,6 +164,7 @@ end
 # Settings
 # ------------------------------------------------------------------------------
 
+"Setting in a row of a settings table."
 function _readSettingRecord(table::LLData, i::Integer)
     name = getData(table, i, "name")
     type = getType(getData(table, i, "type"))
@@ -154,6 +179,7 @@ function _readSettingRecord(table::LLData, i::Integer)
     return BasicData(name, values, type, regId, comment)
 end
 
+"Rebuild the index of the settings by name and region."
 function _reindexSettings!(MD::ModelData)
     empty!(MD.settingsIndex)
     for (i, s) in enumerate(MD.settings)
@@ -162,10 +188,12 @@ function _reindexSettings!(MD::ModelData)
     end
 end
 
+"Set the output folder (default: `output/`)."
 function setOutputDirectory!(MD::ModelData, dirname::AbstractString)
     MD.outputDirname = isempty(dirname) ? MD.baseDirectory * "output/" : String(dirname)
 end
 
+"Read the `settings` table."
 function setDefaultSettings!(m, MD::ModelData)
     table = getTable(MD, "settings")
     for i in 1:nrecords(table)
@@ -176,6 +204,7 @@ function setDefaultSettings!(m, MD::ModelData)
     setOutputDirectory!(MD, getStringSetting(m, "outputDirname"))
 end
 
+"Replace the settings changed by the scenario, from a table or from a csv file."
 function setScenarioSettings!(m, MD::ModelData)
     sc = MD.scenario
     (sc.settingTable == "" && sc.settingFile == "") && return
@@ -213,6 +242,13 @@ function _settingRegIds(MD::ModelData, regId_h::Integer)
     msgOut(MSG_CRITICAL_ERROR, "Error in getBaseData(). Data requested for a unknown region level.")
 end
 
+"""
+    getBaseData(m, name, type, position = 0, regId = WORLD)
+
+Value of a setting, as a string: the one of the region or, if there is none, of its country or of the world. `position` is the
+position in time (0 the initial year, `DATA_NOW` the current one); after the last value, the last value is used.
+Normally called through `getIntSetting`, `getDoubleSetting`, `getStringSetting` and `getBoolSetting`.
+"""
 function getBaseData(m, name::AbstractString, type_h::Integer, position::Integer = 0, regId_h::Integer = WORLD)
     MD = m.MD
     position == DATA_NOW && (position = m.SCD.iteration)
@@ -234,6 +270,7 @@ function getBaseData(m, name::AbstractString, type_h::Integer, position::Integer
     return ""
 end
 
+"All the values of a setting, as strings. Normally called through `getIntVectorSetting`, `getDoubleVectorSetting`, `getStringVectorSetting` and `getBoolVectorSetting`."
 function getVectorBaseData(m, name::AbstractString, type_h::Integer, regId_h::Integer = WORLD)
     MD = m.MD
     for regId in _settingRegIds(MD, regId_h)
@@ -248,15 +285,24 @@ function getVectorBaseData(m, name::AbstractString, type_h::Integer, regId_h::In
     return String[]
 end
 
+"Value of an integer setting (see [`getBaseData`](@ref))."
 getIntSetting(m, name, position = 0, reg = WORLD)    = s2i(getBaseData(m, name, TYPE_INT, position, reg))
+"Value of a real setting (see [`getBaseData`](@ref))."
 getDoubleSetting(m, name, position = 0, reg = WORLD) = s2d(getBaseData(m, name, TYPE_DOUBLE, position, reg))
+"Value of a text setting (see [`getBaseData`](@ref))."
 getStringSetting(m, name, position = 0, reg = WORLD) = getBaseData(m, name, TYPE_STRING, position, reg)
+"Value of a boolean setting (see [`getBaseData`](@ref))."
 getBoolSetting(m, name, position = 0, reg = WORLD)   = s2b(getBaseData(m, name, TYPE_BOOL, position, reg))
+"All the values of an integer setting."
 getIntVectorSetting(m, name, reg = WORLD)    = s2i.(getVectorBaseData(m, name, TYPE_INT, reg))
+"All the values of a real setting."
 getDoubleVectorSetting(m, name, reg = WORLD) = s2d.(getVectorBaseData(m, name, TYPE_DOUBLE, reg))
+"All the values of a text setting."
 getStringVectorSetting(m, name, reg = WORLD) = getVectorBaseData(m, name, TYPE_STRING, reg)
+"All the values of a boolean setting."
 getBoolVectorSetting(m, name, reg = WORLD)   = s2b.(getVectorBaseData(m, name, TYPE_BOOL, reg))
 
+"Cache the settings used in the data look-ups: initial year, diameter classes, products."
 function cacheSettings!(m, MD::ModelData)
     MD.cached_initialYear = getIntSetting(m, "initialYear")
     MD.diamClasses = getStringVectorSetting(m, "dClasses")
@@ -269,6 +315,7 @@ end
 # Regions
 # ------------------------------------------------------------------------------
 
+"Read the `regions` table and link each region to its parent and children."
 function createRegions!(m, MD::ModelData)
     table = getTable(MD, "regions")
     nInBounds = 2^length(getStringVectorSetting(m, "priProducts"))
@@ -285,17 +332,25 @@ function createRegions!(m, MD::ModelData)
     end
 end
 
+"Region with this id (critical error if it doesn't exist)."
 function getRegion(MD::ModelData, regId::Integer)
     i = get(MD.regionIndex, regId, 0)
     i == 0 && msgOut(MSG_CRITICAL_ERROR, "Region id $regId not found, check your input data. Aborting simulation.")
     return MD.regionsVector[i]
 end
 
+"True if there is a region with this id."
 regionExist(MD::ModelData, regId::Integer) = haskey(MD.regionIndex, regId)
 
+"""
+    getRegionIds(MD, level, excludeResidual = true)
+
+Ids of the regions of a level (1 countries, 2 sub-national regions).
+"""
 getRegionIds(MD::ModelData, level::Integer, excludeResidual::Bool = true) =
     [r.regId for r in MD.regionsVector if r.regLevel == level && (!excludeResidual || !r.isResidual)]
 
+"All the regions."
 getAllRegions(MD::ModelData, excludeResidual::Bool = true) =
     [r for r in MD.regionsVector if !excludeResidual || !r.isResidual]
 
@@ -309,8 +364,10 @@ function getL2r(MD::ModelData, excludeResidual::Bool = true)
     return toReturn
 end
 
+"Short name of a region."
 regId2RegSName(MD::ModelData, regId::Integer) = getRegion(MD, regId).regSName
 
+"The other regions with the same parent."
 function getSiblings(MD::ModelData, reg::ModelRegion, excludeResidual::Bool = true)
     return [r for r in getAllRegions(MD, excludeResidual) if r.parRegId == reg.parRegId && r.regId != reg.regId]
 end
@@ -319,6 +376,11 @@ end
 # Forest types, io matrix, reclassification and pathogen rules
 # ------------------------------------------------------------------------------
 
+"""
+    getForTypeIds(MD, all = false)
+
+Ids of the forest types (with `all`, also the ones used only for the land cover data).
+"""
 function getForTypeIds(MD::ModelData, all::Bool = false)
     c = get(MD.forTypeIdsCache, all, nothing)
     c === nothing || return c
@@ -327,6 +389,7 @@ function getForTypeIds(MD::ModelData, all::Bool = false)
     return v
 end
 
+"Forest type with this id."
 function getForType(MD::ModelData, id::AbstractString)
     for ft in MD.forTypes
         ft.forTypeId == id && return ft
@@ -334,6 +397,7 @@ function getForType(MD::ModelData, id::AbstractString)
     msgOut(MSG_CRITICAL_ERROR, "forTypeId $id not found. Aborting.")
 end
 
+"Id of the parent of a forest type."
 function getForTypeParentId(MD::ModelData, id::AbstractString)
     for ft in MD.forTypes
         ft.forTypeId == id && return ft.ereditatedFrom
@@ -341,6 +405,7 @@ function getForTypeParentId(MD::ModelData, id::AbstractString)
     msgOut(MSG_CRITICAL_ERROR, "forTypeId $id not found. Aborting.")
 end
 
+"Ids of the children of a forest type."
 getForTypeChilds(MD::ModelData, id::AbstractString) = [ft.forTypeId for ft in MD.forTypes if ft.ereditatedFrom == id]
 
 "1-based positions in getForTypeIds(all) of the children of a forest type"
@@ -349,6 +414,7 @@ function getForTypeChilds_pos(MD::ModelData, id::AbstractString, all::Bool = fal
     return [i for i in eachindex(ids) if getForType(MD, ids[i]).ereditatedFrom == id]
 end
 
+"Ids of the forest types that have children."
 function getForTypeParents(MD::ModelData)
     parents = String[]
     for ft in MD.forTypes
@@ -358,8 +424,10 @@ function getForTypeParents(MD::ModelData)
     return parents
 end
 
+"Number of children of a forest type."
 getNForTypesChilds(MD::ModelData, id::AbstractString) = count(ft -> ft.ereditatedFrom == id, MD.forTypes)
 
+"Read the `forTypes` table."
 function setForestTypes!(m, MD::ModelData)
     table = getTable(MD, "forTypes")
     for i in 1:nrecords(table)
@@ -371,6 +439,7 @@ function setForestTypes!(m, MD::ModelData)
     empty!(MD.forTypeIdsCache)
 end
 
+"Read the `reclRules` table."
 function setReclassificationRules!(m, MD::ModelData)
     msgOut(MSG_DEBUG, "Loading (but not yet applying) reclassification rules..")
     table = getTable(MD, "reclRules")
@@ -380,6 +449,7 @@ function setReclassificationRules!(m, MD::ModelData)
     end
 end
 
+"Pathogen rule in a row of a table."
 function _readPathRule(table::LLData, i::Integer)
     values = Float64[]
     for z in 0:(nheaders(table) - 5)
@@ -390,6 +460,7 @@ function _readPathRule(table::LLData, i::Integer)
         s2d(getData(table, i, "pres_min")), values)
 end
 
+"Read the `pathRules` table (only with `usePathogenModule`)."
 function setDefaultPathogenRules!(m, MD::ModelData)
     getBoolSetting(m, "usePathogenModule") || return
     msgOut(MSG_DEBUG, "Loading pathogen rules..")
@@ -399,6 +470,7 @@ function setDefaultPathogenRules!(m, MD::ModelData)
     end
 end
 
+"Replace or add the pathogen rules of the scenario."
 function setScenarioPathogenRules!(m, MD::ModelData)
     MD.scenario.pathTable == "" && return
     table = getTable(MD, MD.scenario.pathTable)
@@ -417,9 +489,11 @@ function setScenarioPathogenRules!(m, MD::ModelData)
     end
 end
 
+"Pathogen rules of a forest type and diameter class."
 getPathMortalityRule(MD::ModelData, ft::AbstractString, dc::AbstractString) =
     [r for r in MD.pathRules if r.forType == ft && r.dClass == dc]
 
+"Read a `forToProd` table."
 function _setF2P!(MD::ModelData, table::LLData)
     empty!(MD.forToProdVector)
     empty!(MD.forToProdIndex)
@@ -436,16 +510,19 @@ function _setF2P!(MD::ModelData, table::LLData)
     end
 end
 
+"Read the `forToProd` table."
 function setDefaultProductResourceMatrixLink!(m, MD::ModelData)
     msgOut(MSG_DEBUG, "Loading forest resource to primary products io matrix..")
     _setF2P!(MD, getTable(MD, "forToProd"))
 end
 
+"Replace the whole `forToProd` table with the one of the scenario."
 function setScenarioProductResourceMatrixLink!(m, MD::ModelData)
     MD.scenario.forToProdTable == "" && return
     _setF2P!(MD, getTable(MD, MD.scenario.forToProdTable))
 end
 
+"True if a primary product can be obtained from a forest type and diameter class."
 assessProdPossibility(MD::ModelData, prod::AbstractString, ft::AbstractString, dc::AbstractString) =
     haskey(MD.forToProdIndex, (prod, ft, dc))
 
@@ -468,6 +545,12 @@ function getProdGroupShare(MD::ModelData, prods::AbstractVector{<:AbstractString
     return min(1.0, s)
 end
 
+"""
+    getMaxYearUsableDeathTimber(MD)
+    getMaxYearUsableDeathTimber(MD, prod, ft, dc)
+
+Number of years in which dead timber is usable: the maximum one, or for a product, forest type and diameter class.
+"""
 function getMaxYearUsableDeathTimber(MD::ModelData)
     maxMaxYears = 0
     for f in MD.forToProdVector
@@ -486,9 +569,12 @@ end
 # Forest and product data
 # ------------------------------------------------------------------------------
 
+"Key of the product data: `parameter#region#product#freeDim#`."
 makeKeyProdData(parName, regId, prod, freeDim = "") = string(parName, '#', regId, '#', prod, '#', freeDim, '#')
+"Key of the forest data: `parameter#region#forType#diameterClass#`."
 makeKeyForData(parName, regId, forType, diamClass) = string(parName, '#', regId, '#', forType, '#', diamClass, '#')
 
+"Values in a row of a data table, skipping the empty cells."
 function _readDataValues(table::LLData, i::Integer)
     values = Float64[]
     for z in 0:(nheaders(table) - 5)
@@ -498,6 +584,7 @@ function _readDataValues(table::LLData, i::Integer)
     return values
 end
 
+"Read the `forData` table."
 function setDefaultForData!(m, MD::ModelData)
     msgOut(MSG_DEBUG, "Loading forest sector data..")
     table = getTable(MD, "forData")
@@ -508,6 +595,7 @@ function setDefaultForData!(m, MD::ModelData)
     end
 end
 
+"Replace or add the forest data of the scenario."
 function setScenarioForData!(m, MD::ModelData)
     MD.scenario.forDataTable == "" && return
     table = getTable(MD, MD.scenario.forDataTable)
@@ -518,6 +606,7 @@ function setScenarioForData!(m, MD::ModelData)
     end
 end
 
+"Read the `prodData` table."
 function setDefaultProdData!(m, MD::ModelData)
     msgOut(MSG_DEBUG, "Loading products data..")
     table = getTable(MD, "prodData")
@@ -528,6 +617,7 @@ function setDefaultProdData!(m, MD::ModelData)
     end
 end
 
+"Replace or add the product data of the scenario."
 function setScenarioProdData!(m, MD::ModelData)
     MD.scenario.prodDataTable == "" && return
     table = getTable(MD, MD.scenario.prodDataTable)
@@ -538,12 +628,14 @@ function setScenarioProdData!(m, MD::ModelData)
     end
 end
 
+"Components of a data key."
 function _unpackKey(key::AbstractString)
     parts = split(key, '#')
     length(parts) < 5 && msgOut(MSG_CRITICAL_ERROR, "Error in unpacking a key in the map of production data.")
     return String(parts[1]), s2i(parts[2]), String(parts[3]), String(parts[4])
 end
 
+"Copy the data given for the regions of a level to their child regions that have no own value, then remove them."
 function _overrideLevel!(MD::ModelData, dm::DataMap, level::Integer, makeKey, what::AbstractString)
     toBeAdded = Dict{String,Vector{Float64}}()
     toBeAddedOrder = String[]
@@ -573,6 +665,7 @@ function _overrideLevel!(MD::ModelData, dm::DataMap, level::Integer, makeKey, wh
     end
 end
 
+"As `_overrideLevel!`, for the reclassification rules."
 function _overrideReclRules!(MD::ModelData, isOverridable)
     i = 1
     while i <= length(MD.reclRules)
@@ -607,6 +700,7 @@ function applyOverrides!(m, MD::ModelData)
     _overrideReclRules!(MD, rr -> getRegion(MD, rr.regId).regLevel == 1)
 end
 
+"With `debugFlag`, keep only the regions and the products of the debug settings."
 function applyDebugMode!(m, MD::ModelData)
     getBoolSetting(m, "debugFlag") || return
     debugRegions = getIntVectorSetting(m, "debugRegions")
@@ -628,6 +722,12 @@ end
 
 # --- timed data ---
 
+"""
+    getTimedData(m, values, year)
+
+Value of a year (`DATA_NOW`: the current one) in a time series starting in the initial year. After the last value, the last
+value is used; before the initial year, the first one (with a warning).
+"""
 function getTimedData(m, v::Vector{Float64}, year_h::Integer)
     position = (year_h == DATA_NOW ? m.SCD.year : year_h) - m.MD.cached_initialYear
     if position < 0 && length(v) > 0
@@ -642,6 +742,7 @@ function getTimedData(m, v::Vector{Float64}, year_h::Integer)
     return 0.0
 end
 
+"Set the value of a year in a time series, extending it if needed."
 function setTimedData!(m, value::Float64, v::Vector{Float64}, year_h::Integer, MSG_LEVEL::Integer = MSG_WARNING)
     position = (year_h == DATA_NOW ? m.SCD.year : year_h) - m.MD.cached_initialYear
     position < 0 && msgOut(MSG_CRITICAL_ERROR, "setTimedData: year $(position + m.MD.cached_initialYear) is before the initial year.")
@@ -670,6 +771,7 @@ function _dataRegIds(MD::ModelData, regId_h::Integer, fname)::Vector{Int}
     return Int[]
 end
 
+"Products of a data request: a single product or one of the keywords `PROD_PRI`, `PROD_SEC`, `PROD_ALL`."
 function _productsFor(MD::ModelData, prodId_h::AbstractString, withEmpty::Bool)::Vector{String}
     prodId_h == PROD_PRI && return MD.priProducts
     prodId_h == PROD_SEC && return MD.secProducts
@@ -679,6 +781,7 @@ function _productsFor(MD::ModelData, prodId_h::AbstractString, withEmpty::Bool):
     return String[prodId_h]
 end
 
+"Diameter classes of a data request: a single class or one of the keywords `DIAM_ALL`, `DIAM_PROD`, `DIAM_FIRST`."
 function _dClassesFor(MD::ModelData, freeDim_h::AbstractString, withEmpty::Bool)::Vector{String}
     freeDim_h == DIAM_ALL && return withEmpty ? vcat(MD.diamClasses, [""]) : MD.diamClasses
     freeDim_h == DIAM_PROD && return MD.diamClasses[2:end]
@@ -686,9 +789,23 @@ function _dClassesFor(MD::ModelData, freeDim_h::AbstractString, withEmpty::Bool)
     return String[freeDim_h]
 end
 
+"True for the keywords for several products."
 _isProdKeyword(p) = p == PROD_PRI || p == PROD_SEC || p == PROD_ALL || p == ""
+"True for the keywords for several diameter classes."
 _isDiamKeyword(d) = d == DIAM_ALL || d == DIAM_PROD || d == DIAM_FIRST
 
+"""
+    getProdData(m, parameter, regId, product, year = DATA_NOW, freeDim = "")
+
+Product data of a region in a year. For a country, the sum of its regions; `product` can be one of the keywords `PROD_PRI`
+(primary), `PROD_SEC` (transformed) and `PROD_ALL`, for their sum. Without `freeDim`, the sum over all its values.
+If there is no such data it returns 0 with an error message.
+
+```julia
+getProdData(m, "pl", 11001, "softWRoundW", 2020)   # local price, one region
+getProdData(m, "st", 11000, "PROD_PRI", 2020)      # total primary products, France
+```
+"""
 function getProdData(m, type_h::AbstractString, regId_h::Integer, prodId_h::AbstractString, year::Integer = DATA_NOW, freeDim_h::AbstractString = "")
     MD = m.MD
     exactMatch = freeDim_h != ""
@@ -753,6 +870,18 @@ function getOptionalProdData(m, type_h::AbstractString, regId_h::Integer, prodId
     return Float64(default)
 end
 
+"""
+    getForData(m, parameter, regId, forType, diameterClass, year = DATA_NOW)
+
+Forest data of a region in a year. For a country, the sum of its regions; `forType` can be `FT_ALL` and `diameterClass`
+`DIAM_ALL`, `DIAM_PROD` (all but the first) or `DIAM_FIRST`, for their sum. Use `""` for the dimensions a parameter doesn't have.
+If there is no such data it returns 0 with an error message.
+
+```julia
+getForData(m, "vol", 11000, "FT_ALL", "DIAM_ALL", 2020)   # total volume, France
+getForData(m, "expReturns", 11001, "Fut_Con", "", 2020)   # a forest type
+```
+"""
 function getForData(m, type_h::AbstractString, regId_h::Integer, forType_h::AbstractString, freeDim_h::AbstractString, year::Integer = DATA_NOW)
     MD = m.MD
     value = 0.0
@@ -785,6 +914,11 @@ function getForData(m, type_h::AbstractString, regId_h::Integer, forType_h::Abst
     return value
 end
 
+"""
+    setProdData!(m, value, parameter, regId, product, year = DATA_NOW, allowCreate = false, freeDim = "")
+
+Set a product data (for a country, the same value in all its regions). A parameter that doesn't exist is an error, unless `allowCreate` is true.
+"""
 function setProdData!(m, value::Real, type_h::AbstractString, regId_h::Integer, prodId_h::AbstractString,
                       year::Integer = DATA_NOW, allowCreate::Bool = false, freeDim_h::AbstractString = "")
     MD = m.MD
@@ -812,6 +946,11 @@ function setProdData!(m, value::Real, type_h::AbstractString, regId_h::Integer, 
     end
 end
 
+"""
+    setForData!(m, value, parameter, regId, forType, diameterClass, year = DATA_NOW, allowCreate = false)
+
+Set a forest data (for a country, the same value in all its regions). A parameter that doesn't exist is an error, unless `allowCreate` is true.
+"""
 function setForData!(m, value::Real, type_h::AbstractString, regId_h::Integer, forType_h::AbstractString, freeDim_h::AbstractString,
                      year::Integer = DATA_NOW, allowCreate::Bool = false)
     MD = m.MD
@@ -844,6 +983,7 @@ end
 # Misc
 # ------------------------------------------------------------------------------
 
+"Constant yearly amount equivalent to an amount received after `years` years, with interest rate `ir`: `amount * ir / ((1 + ir)^years - 1)`."
 function calculateAnnualisedEquivalent(amount::Float64, years::Integer, ir::Float64)
     years < 0 && return 0.0
     years == 0 && return amount
@@ -871,6 +1011,11 @@ end
 
 # --- death timber ---
 
+"""
+    getAvailableDeathTimber(m, products, regId, year)
+
+Dead timber [Mm³] of a region still usable for at least one of the primary products, from the deaths up to `year`.
+"""
 function getAvailableDeathTimber(m, primProd::AbstractVector{<:AbstractString}, regId::Integer, year::Integer)
     MD = m.MD
     getBoolSetting(m, "useDeathTimber", DATA_NOW) || return 0.0
@@ -910,10 +1055,12 @@ function getAllocableProductIdsFromDeathTimber(m, regId::Integer, ft::AbstractSt
     return ids
 end
 
+"Add a volume to the inventory of the usable dead timber."
 function deathTimberInventory_incrOrAdd!(MD::ModelData, key::Tuple{Int,Int,String,String}, value::Float64)
     MD.deathTimberInventory[key] = get(MD.deathTimberInventory, key, 0.0) + value
 end
 
+"Volume in the inventory of the usable dead timber."
 function deathTimberInventory_get(MD::ModelData, key::Tuple{Int,Int,String,String})
     v = get(MD.deathTimberInventory, key, nothing)
     v === nothing && (msgOut(MSG_CRITICAL_ERROR, "Error in finding a value in a map (no value found)"); return 0.0)

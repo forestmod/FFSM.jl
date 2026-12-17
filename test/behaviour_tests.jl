@@ -3,7 +3,7 @@
 #
 # These tests do not depend on the C++ model: they are meant to stay valid when the Julia model evolves.
 # Bounds are deliberately wide: they catch a change that is ignored, applied with the wrong sign or blown
-# out of proportion, not small numerical differences. See doc/port_to_julia/tests.md for the rationale.
+# out of proportion, not small numerical differences. See docs/src/development/tests.md for the rationale.
 
 using Test
 isdefined(@__MODULE__, :runScenario) || include("common.jl")

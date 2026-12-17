@@ -8,7 +8,7 @@
 #   julia --project=. test/build_test_input.jl myfolder
 #
 # All the t_* scenarios run on the two debug regions (11001, 11002) for 8 years (2013-2020).
-# See doc/port_to_julia/tests.md for the description of each scenario and of what is checked.
+# See docs/src/development/tests.md for the description of each scenario and of what is checked.
 
 module TestInput
 

@@ -26,9 +26,12 @@ function LLData(name::AbstractString, headers::Vector{String}, records::Vector{V
     return LLData(String(name), headers, records, hIndex)
 end
 
+"Number of records of a table."
 nrecords(t::LLData) = length(t.records)
+"Number of columns of a table."
 nheaders(t::LLData) = length(t.headers)
 
+"Value (as string) of a column in a record of a table."
 function getData(t::LLData, pos::Integer, header::AbstractString; debugLevel = MSG_CRITICAL_ERROR)
     if pos > length(t.records)
         msgOut(debugLevel, "Requested position $(pos-1) too high! Not enought records !!")
@@ -44,6 +47,7 @@ end
 
 # --- XML helpers (local names, as QDom with namespace processing) ---
 
+"Attribute of an XML element, or `nothing`."
 function _attr(el::EzXML.Node, name::AbstractString)
     for a in attributes(el)
         nodename(a) == name && return nodecontent(a)
@@ -51,6 +55,7 @@ function _attr(el::EzXML.Node, name::AbstractString)
     return nothing
 end
 
+"Direct children of an XML element with this name."
 function _childElements(el::EzXML.Node, name::AbstractString)
     out = EzXML.Node[]
     for c in eachelement(el)
@@ -59,6 +64,7 @@ function _childElements(el::EzXML.Node, name::AbstractString)
     return out
 end
 
+"First direct child of an XML element with this name, or `nothing`."
 function _firstChild(el::EzXML.Node, name::AbstractString)
     for c in eachelement(el)
         nodename(c) == name && return c
@@ -66,6 +72,7 @@ function _firstChild(el::EzXML.Node, name::AbstractString)
     return nothing
 end
 
+"Number of times a cell is repeated."
 _repeated(cell) = (r = _attr(cell, "number-columns-repeated"); r === nothing ? 1 : s2i(r))
 
 "Value of a data cell as read by the C++ code"

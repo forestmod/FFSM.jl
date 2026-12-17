@@ -70,6 +70,12 @@ Base.showerror(io::IO, e::FFSMCriticalError) = print(io, "FFSM critical error: "
 const MSG_PREFIX = Dict(MSG_DEBUG => "*DEBUG: ", MSG_INFO => "**INFO: ", MSG_WARNING => "**WARNING: ",
                         MSG_ERROR => "***ERROR: ", MSG_CRITICAL_ERROR => "****CRITICAL ERROR: ")
 
+"""
+    msgOut(code, message)
+
+Print a message with the prefix of its level (`MSG_DEBUG`, `MSG_INFO`, `MSG_WARNING`, `MSG_ERROR`). `MSG_CRITICAL_ERROR` also stops the
+simulation, with a [`FFSMCriticalError`](@ref); `MSG_NO_MSG` prints nothing.
+"""
 function msgOut(code::Integer, msg::AbstractString)
     code == MSG_NO_MSG && return nothing
     haskey(MSG_PREFIX, code) || error("I got an unknow error code: $code ($msg)")
@@ -107,6 +113,7 @@ s2d(s::AbstractString, replaceComma::Bool) = replaceComma ? s2d(replace(s, ',' =
 const TRUE_STRINGS  = Set(["true", "vero", "TRUE", "VRAI", "1", "True"])
 const FALSE_STRINGS = Set(["false", "falso", "FALSE", "FAUX", "0", "", "False"])
 
+"String to boolean: accepts the true and false values of the spreadsheets in English, French and Italian."
 function s2b(s::AbstractString)::Bool
     s in TRUE_STRINGS && return true
     s in FALSE_STRINGS && return false
@@ -114,12 +121,14 @@ function s2b(s::AbstractString)::Bool
     return true
 end
 
+"Integer to string (a real number is truncated)."
 i2s(i::Integer) = string(i)
 i2s(x::Real) = string(trunc(Int, x))   # C++ implicit double->int conversion when calling i2s with a double
 
 "`snprintf(\"%f\")` as in BaseClass::d2s"
 d2s(x::Real) = @sprintf("%f", x)
 
+"Code of a setting type (`int`, `double`, `string` or `bool`)."
 function getType(type_h::AbstractString)
     type_h == "int"    && return TYPE_INT
     type_h == "double" && return TYPE_DOUBLE
@@ -149,6 +158,7 @@ fmtg(x::Bool) = x ? "1" : "0"
 
 # ---- vector helpers ----
 
+"Sum of the elements of a vector, or of a vector of vectors."
 vSum(v::AbstractVector{<:Real}) = isempty(v) ? 0.0 : foldl(+, v; init = zero(eltype(v)) + 0.0)
 vSum(v::AbstractVector{<:AbstractVector}) = foldl((acc, x) -> acc + vSum(x), v; init = 0.0)
 
@@ -202,10 +212,15 @@ end
 
 "1-based position of the (last) maximum, as BaseClass::getMaxPos"
 getMaxPos(v) = minmax_element(v)[2]
+"1-based position of the (first) minimum."
 getMinPos(v) = minmax_element(v)[1]
+"Maximum of a vector."
 getMax(v) = v[minmax_element(v)[2]]
+"Minimum of a vector."
 getMin(v) = v[minmax_element(v)[1]]
+"Mean of a vector (0 if empty)."
 getAvg(v) = isempty(v) ? 0.0 : vSum(v) / length(v)
+"Standard deviation of a vector (of the sample, or of the population with `sample = false`)."
 function getSd(v; sample::Bool = true)
     isempty(v) && return 0.0
     corr = sample ? 1 : 0

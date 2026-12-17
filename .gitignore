@@ -24,3 +24,6 @@ logs/*
 data/tempInput-*
 !**/00_doNotRemove.txt
 !test/data/output/Manifest.toml
+# documentation
+docs/build/
+docs/src/generated/

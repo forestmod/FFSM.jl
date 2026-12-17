@@ -1,12 +1,16 @@
 # FFSM.jl — French Forest Sector Model
 
 [![CI](https://github.com/forestmod/FFSM.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/forestmod/FFSM.jl/actions/workflows/CI.yml)
+[![Documentation](https://img.shields.io/badge/docs-dev-blue.svg)](https://forestmod.github.io/FFSM.jl/dev/)
 
 FFSM (French Forest Sector Model) is a bio-economic model of the forest sector: forest dynamics, forest
 management and timber markets, on a spatially explicit (pixel) grid with regional markets.
 
 This package is the Julia version of the model. Previous versions were written in GAMS and in C++ (FFSM++).
 More information on the model: <http://ffsm-project.org>.
+
+**[Documentation](https://forestmod.github.io/FFSM.jl/dev/)**: user guide, input data and settings, equations of the model, and
+reference manual of the code.
 
 ## Installation
 
@@ -127,7 +131,7 @@ Every new Julia process compiles the model first (about 30–60 s): to run many 
 | `test/data/` | reference data of the model for France (`ffsmInput.ods`, `gis/`, output skeleton) and the test layers (`gis/tests/`) | `data/` |
 | `test/build_test_input.jl`, `test/test_layers.jl` | generators of the test input file (at each run of the tests, from `ffsmInput.ods`) and of the synthetic test layers | |
 | `test/compare_outputs.jl` | compares the outputs of two runs (e.g. C++ vs Julia) | |
-| `doc/port_to_julia/` | notes on the port from C++ (feasibility, status, test suite) | |
+| `docs/` | the documentation (Documenter.jl), with the notes on the port from C++ (feasibility, status, test suite) | |
 
 ## How faithful is the port
 
@@ -230,7 +234,7 @@ the reference data is used by the tests without other steps. To look at it:
 julia --project=. test/build_test_input.jl myfolder   # writes myfolder/ffsm_tests.ods
 ```
 
-See [doc/port_to_julia/tests.md](doc/port_to_julia/tests.md) for the scenarios, what is checked and the
+See [docs/src/development/tests.md](docs/src/development/tests.md) for the scenarios, what is checked and the
 issues of the model found while writing the tests.
 
 ## License and authors

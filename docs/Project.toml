@@ -1,0 +1,11 @@
+[deps]
+Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+EzXML = "8f5d6c58-4d21-5cfd-889c-e3ad7ee6a615"
+FFSM = "f8c185e1-48da-4171-a226-1c2fb774b2a8"
+ZipArchives = "49080126-0e18-4c2a-b176-c102e4b3760c"
+
+[sources]
+FFSM = {path = ".."}
+
+[compat]
+Documenter = "1"

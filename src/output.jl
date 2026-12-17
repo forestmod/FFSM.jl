@@ -1,5 +1,6 @@
 # Port of the Output class (csv results, optimisation log, debug pixel values and maps)
 
+"Output settings (`m.DO`), cached at the start of the simulation by [`commonInit!`](@ref)."
 mutable struct OutputState
     oLevel::Int
     d::Char
@@ -34,8 +35,10 @@ end
 OutputState() = OutputState(0, ';', 0, 0, "", "", "", "", false, false, Int[], Int[], String[], String[], String[], 0, false,
     String[], false, false, false, String[], String[], String[], Int[], Vector{Int}[], false, "", "")
 
+"Current time, for the logs."
 _timemessage() = (t = Dates.now(); string(Dates.hour(t), ":", Dates.minute(t), ":", Dates.second(t)))
 
+"Field separator of the output files, from the `outputFieldDelimiter` setting."
 function getOutputFieldDelimiter(m)
     id = getIntSetting(m, "outputFieldDelimiter")
     id == 1 && return ','
@@ -65,6 +68,7 @@ function cleanScenario(fileName::AbstractString, scenarioName::AbstractString, d
     end
 end
 
+"Read the output settings."
 function commonInit!(m)
     O = m.DO
     O.oLevel = getIntSetting(m, "outputLevel")
@@ -97,8 +101,10 @@ function commonInit!(m)
     O.l2r = getL2r(m.MD, true)
 end
 
+"Path of an output file."
 _ofile(O::OutputState, sub, name) = O.baseDir * O.oDir * sub * name
 
+"Create the output files with their headers, or remove from them the previous results of the scenario."
 function initOutput!(m)
     commonInit!(m)
     initOutputMaps!(m)
@@ -109,6 +115,7 @@ function initOutput!(m)
     initCarbonBalance!(m)
 end
 
+"Create the log of the market optimisations."
 function initOptimisationLog!(m)
     O = m.DO
     O.oLevel < OUTVL_AGGREGATED && return
@@ -127,6 +134,7 @@ function initOptimisationLog!(m)
     end
 end
 
+"Create the file of the pixel values (`outputLevel` 25)."
 function initDebugPixelValues!(m)
     O = m.DO
     (O.oLevel < OUTVL_ALL || !O.spMode) && return
@@ -151,6 +159,7 @@ function initDebugPixelValues!(m)
     end
 end
 
+"Create a result file with its header. With `outputSingleFile`, only remove the previous results of the scenario from the existing file (and return `false`)."
 function _initResultFile!(m, name, headerFields)
     O = m.DO
     d = O.d
@@ -179,6 +188,7 @@ function _initResultFile!(m, name, headerFields)
     return true
 end
 
+"Create the file of the forest data and, with `outDetailedHv`, the one of the detailed harvest."
 function initOutputForestData!(m)
     O = m.DO
     O.oForData || return
@@ -193,16 +203,19 @@ function initOutputForestData!(m)
     end
 end
 
+"Create the file of the product data."
 function initOutputProductData!(m)
     m.DO.oProdData || return
     _initResultFile!(m, "productData", ("scen", "parName", "country", "region", "prod", "freeDim"))
 end
 
+"Create the file of the carbon balance."
 function initCarbonBalance!(m)
     m.DO.oCarbonData || return
     _initResultFile!(m, "carbonBalance", ("scen", "country", "region", "balItem"))
 end
 
+"Create the lists of the maps (`outputLevel` 18 or more)."
 function initOutputMaps!(m)
     O = m.DO
     O.oLevel < OUTVL_MAPS && return
@@ -214,7 +227,10 @@ function initOutputMaps!(m)
     open(identity, mapBase * "floatListLayers/" * O.scenarioName, "w")
 end
 
-"Output::print()"
+"""
+Output of the current year: maps, forest and product data, carbon balance and (unless `earlyPrint`) pixel values, if the year
+is one of those to print (`outStepRange`, `outYears`).
+"""
 function printOutput!(m, earlyPrint::Bool = false)
     O = m.DO
     cYear = m.SCD.year
@@ -234,6 +250,7 @@ function printOutput!(m, earlyPrint::Bool = false)
     m.MD.errorLevel = MSG_ERROR
 end
 
+"Print the forest and product data at the end of the simulation, when the years are in columns (`outputHumanReadable`)."
 function printFinalOutput(m)
     O = m.DO
     if O.oHRedeable
@@ -244,6 +261,7 @@ function printFinalOutput(m)
     end
 end
 
+"Print the variables of the `outForVariables` setting."
 function printForestData(m, finalFlush::Bool)
     O = m.DO
     O.oForData || return
@@ -291,6 +309,7 @@ function printForestData(m, finalFlush::Bool)
     open(f -> write(f, take!(io)), fn, "a")
 end
 
+"Print the variables of the `outProdVariables` setting."
 function printProductData(m, finalFlush::Bool)
     O = m.DO
     O.oProdData || return
@@ -333,6 +352,7 @@ function printProductData(m, finalFlush::Bool)
     open(f -> write(f, take!(io)), fn, "a")
 end
 
+"Print the carbon stocks and the avoided emissions."
 function printCarbonBalance(m)
     O = m.DO
     O.oCarbonData || return
@@ -355,6 +375,7 @@ function printCarbonBalance(m)
     open(f -> write(f, take!(io)), fn, "a")
 end
 
+"Print a row of the optimisation log."
 function printOptLog(m, optimal::Bool, nIterations::Integer, obj::Real)
     O = m.DO
     O.oLevel < OUTVL_AGGREGATED && return
@@ -364,6 +385,7 @@ function printOptLog(m, optimal::Bool, nIterations::Integer, obj::Real)
     end
 end
 
+"Print the harvested volumes by forest type, diameter class and product (`outDetailedHv`)."
 function printDetailedHV(m, hVol_byPrd::Dict{NTuple{4,String},Float64})
     getBoolSetting(m, "outDetailedHv", DATA_NOW) || return
     O = m.DO
@@ -388,6 +410,7 @@ function printDetailedHV(m, hVol_byPrd::Dict{NTuple{4,String},Float64})
     open(f -> write(f, take!(io)), _ofile(O, "results/", "detailedHV_" * O.scenarioName * O.oFileExt), "a")
 end
 
+"Print the pixel values of the `debugVariablesToPrint` setting (`outputLevel` 25)."
 function printDebugPixelValues(m)
     O = m.DO
     O.oLevel < OUTVL_ALL && return
@@ -458,6 +481,7 @@ end
 
 # --- maps ---
 
+"Print the maps, in the years of the `mapsOutYears` setting."
 function printMaps(m)
     O = m.DO
     O.oLevel < OUTVL_MAPS && return
@@ -469,6 +493,7 @@ function printMaps(m)
     end
 end
 
+"Print the layers as ASCII grids."
 function printLayers(m)
     msgOut(MSG_DEBUG, "Printing the layers")
     it = m.SCD.iteration
@@ -477,6 +502,7 @@ function printLayers(m)
     end
 end
 
+"Print the layers as png images."
 function printBinMaps(m)
     msgOut(MSG_DEBUG, "Printing the maps as images")
     it = m.SCD.iteration
@@ -568,10 +594,12 @@ function layerImage(G::Gis, L::Layer)
 end
 
 # Minimal RGB png writer (zlib from Zlib_jll)
+"CRC-32 checksum of a png chunk."
 function _crc32(data::Vector{UInt8}, crc::UInt32 = UInt32(0))
     return ccall((:crc32, Zlib_jll.libz), Culong, (Culong, Ptr{UInt8}, Cuint), crc, data, length(data)) % UInt32
 end
 
+"Compress data with zlib."
 function _zcompress(data::Vector{UInt8})
     bound = ccall((:compressBound, Zlib_jll.libz), Culong, (Culong,), length(data))
     out = Vector{UInt8}(undef, bound)
@@ -581,6 +609,7 @@ function _zcompress(data::Vector{UInt8})
     return out[1:outlen[]]
 end
 
+"Write an RGB image (3 × width × height) as a png file."
 function writePNG(fn::AbstractString, img::Array{UInt8,3})
     _, w, h = size(img)
     raw = UInt8[]

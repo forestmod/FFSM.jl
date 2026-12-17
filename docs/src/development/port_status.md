@@ -1,5 +1,8 @@
 # FFSM++ → Julia port: status
 
+> **Note (after v0.2).** This document describes the port as it was completed, when the package was in the `ffsmj/` folder
+> of the C++ repository. For the current version see the other pages, in particular [From the C++ version](@ref).
+
 *Status as of 2026-10-02. The Julia code lives in `ffsmj/`. Validated against the C++ binary built
 from commit `7884375`.*
 

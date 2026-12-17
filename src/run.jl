@@ -1,11 +1,13 @@
 # Model state (the C++ ThreadManager/MainProgram role), initialisation levels (Init), the yearly
 # scheduler (Scheduler) and the command line entry point (main.cpp, console mode only).
 
+"Position in time of the simulation (`m.SCD`): calendar year, and iteration (0 in the initial year)."
 mutable struct SCDState
     year::Int
     iteration::Int
 end
 
+"Settings asked very often, cached at the start of the simulation."
 mutable struct RunCache
     noValue::Float64
     usePixelData::Bool
@@ -14,6 +16,21 @@ mutable struct RunCache
 end
 RunCache() = RunCache(-9999.0, true, false, String[])
 
+"""
+    FFSMModel
+
+The whole state of the model, returned by [`runModel`](@ref):
+
+- `MD`: settings, regions, forest and product data ([`ModelData`](@ref))
+- `GIS`: pixels and layers ([`Gis`](@ref))
+- `SCD`: current year
+- `CBAL`: carbon balance ([`Carbon`](@ref))
+- `DO`, `core`, `cache`: cached settings
+- `market`: regions and products of the market ([`MarketSets`](@ref))
+- `rng`: random number generator
+
+Use [`getForData`](@ref) and [`getProdData`](@ref) to read the results.
+"""
 mutable struct FFSMModel
     inputFileName::String
     baseDirectory::String
@@ -53,6 +70,7 @@ function applySettingsOverrides!(m::FFSMModel)
     end
 end
 
+"Message with the current time."
 _localTimeMessage() = (t = Dates.now(); "Local time is $(Dates.hour(t)):$(Dates.minute(t)):$(Dates.second(t))")
 
 "Init level 1: environment (settings, data, regions, space)"
@@ -112,6 +130,7 @@ function runScheduler!(m::FFSMModel)
     end
 end
 
+"Last level: final output and closing messages."
 function initLevel6!(m::FFSMModel)
     printFinalOutput(m)
     msgOut(MSG_INFO, "Model has ended scheduled simulation in a regular way.")
@@ -158,6 +177,11 @@ Notes:
   - the working directory is the base path relative to the input file.
 """
 
+"""
+    main(args = ARGS)
+
+Command line entry point. Returns the exit code: 0 if the simulation ended, 1 for the help, wrong options or a critical error of the model.
+"""
 function main(args::Vector{String} = ARGS)
     println()
     println("*******************************************************************")

@@ -4,6 +4,7 @@
 # values are stored by layer (one vector over all pixels); the sorted list of all the layer keys is
 # kept to replicate the upper_bound based look-ups of Pixel::getSTData().
 
+"Item of the legend of a layer: label, colour and range of values."
 mutable struct LegendItem
     ID::Int
     label::String
@@ -14,6 +15,12 @@ mutable struct LegendItem
     maxValue::Float64
 end
 
+"""
+    Layer
+
+Description of a spatial layer (name, label, file, legend). The values are in `m.GIS.values`, by layer name.
+Layers with `dynamicContent` change during the simulation and are printed every year.
+"""
 mutable struct Layer
     name::String
     label::String
@@ -26,6 +33,37 @@ end
 
 const VV = Vector{Vector{Float64}}
 
+"""
+    Pixel
+
+A pixel of the grid: the spatial unit of the forest dynamics and of the decisions of the forest owners. Matrices are
+indexed by forest type and diameter class, vectors by forest type.
+
+*Position and behaviour*
+- `ID`, `pxX`, `pxY`: identifier and coordinates (0-based); `l2region`: level-2 region
+- `spMods`: spatial multipliers of the time of passage; `avalCoef`: share of the volumes available for harvest
+- `expType`, `expTypePrices`: expectations of the owner on forest dynamics and prices (0 adaptive, 1 full expectations, -1 fixed at the initial year)
+
+*State*
+- `vol`, `area`: volumes [Mm³] and areas [ha] at the end of the year; `vol_l`, `area_l`: the same, one year before
+- `regArea`: regeneration areas [ha], by year
+- `deltaArea`: area changes between forest types (from row to column; the last one is the non-forest area)
+
+*Flows of the year*
+- `hVol`, `hVol_byPrd`, `hArea`, `hProductivity`: harvested volumes (also by primary product) and areas, productivity
+- `vReg`: volumes entering the first productive diameter class; `vMort`, `vMortAdd`: ordinary and additional mortality
+
+*Growth parameters*, with all the multipliers applied
+- `tp`, `beta`, `mort`, `addMort`: time of passage, volume gain, mortality and additional mortality
+- `cumTp`, `vHa`, `cumAlive`: cumulated time of passage, volume per hectare and share of trees alive; with `_exp`, as expected by the owner
+
+*Management*
+- `expectedReturns`, `expectedReturnsNotCorrByRa`: expected annual returns [€/ha], with and without risk aversion
+- `expectedAnnualIncome_timber`, `expectedAnnualIncome_carbon`: their components
+- `optDc`, `optFtChosen`, `optDcChosen`: optimal diameter class of each forest type, chosen forest type and its diameter class (0-based)
+
+`initialDc0Area` is the initial area of the first diameter class. `portfolioVarRa` and `usePortfolio` are not used.
+"""
 mutable struct Pixel
     ID::Int
     pxX::Int
@@ -76,6 +114,11 @@ function Pixel(ID::Integer, nft::Integer)
         VV(), VV(), VV(), VV(), VV(), VV(), VV(), VV(), VV(), VV(), VV(), VV(), 0.0, 0.0, 0.0, false)
 end
 
+"""
+    Gis
+
+The space of the model (`m.GIS`): pixels, layers with their values, and geometry of the grid.
+"""
 mutable struct Gis
     pxVector::Vector{Pixel}
     layerVector::Vector{Layer}
@@ -105,11 +148,14 @@ end
 Gis() = Gis(Pixel[], Layer[], Dict{String,Int}(), Dict{String,Vector{Float64}}(), Dict{String,BitVector}(), String[], true,
     Dict{String,Union{Nothing,String}}(), Dict{Tuple{String,String,String,Int},Union{Nothing,String}}(), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -9999.0, 0, 0, 0, 0)
 
+"Pixel with the given (0-based) coordinates."
 getPixel(G::Gis, x::Integer, y::Integer) = G.pxVector[x+y*G.xNPixels+1]
+"Area of a pixel [ha]."
 getHaByPixel(G::Gis) = (G.xMetersByPixel * G.yMetersByPixel) / 10000
 
 # --- pixel values ---
 
+"Add the values of a new layer."
 function _addKey!(G::Gis, key::String, v::Vector{Float64})
     G.values[key] = v
     push!(G.sortedKeys, key)
@@ -136,9 +182,11 @@ function setValue!(G::Gis, px::Pixel, key::String, value::Float64)
     end
 end
 
+"True if the layer has a value for this pixel."
 _hasKey(G::Gis, px::Pixel, key::String) =
     haskey(G.values, key) && (pr = get(G.present, key, nothing); pr === nothing || pr[px.ID+1])
 
+"Value of a layer in a pixel (with `returnZeroForNoValue`, 0 instead of the no-value)."
 function getDoubleValue(G::Gis, px::Pixel, key::AbstractString, returnZeroForNoValue::Bool = false)
     if _hasKey(G, px, String(key))
         v = G.values[key][px.ID+1]
@@ -148,6 +196,7 @@ function getDoubleValue(G::Gis, px::Pixel, key::AbstractString, returnZeroForNoV
     return returnZeroForNoValue ? 0.0 : G.noValue
 end
 
+"Change the value of an existing layer in a pixel."
 function changeValue!(G::Gis, px::Pixel, key::AbstractString, value::Real, setNoValueForZero::Bool = false)
     if _hasKey(G, px, String(key))
         G.values[key][px.ID+1] = (setNoValueForZero && value == 0) ? G.noValue : Float64(value)
@@ -156,6 +205,7 @@ function changeValue!(G::Gis, px::Pixel, key::AbstractString, value::Real, setNo
     end
 end
 
+"Sorted names of the layers."
 function _sortedValueKeys(G::Gis)
     if !G.keysSorted
         sort!(G.sortedKeys)
@@ -179,7 +229,11 @@ function _stResolve(G::Gis, search::String)
     return res
 end
 
-"Pixel::getSTData() (spatio-temporal layer data: parName#fType#d2#year)"
+"""
+Value in a pixel of a spatio-temporal parameter, given by the layers `parName#forType#d2#year`: the last layer up to this
+year, looking first for the one of the forest type and diameter class (`d2`), then for the more general ones.
+Returns `naToReturn` if there is none.
+"""
 function getSTData(m, px::Pixel, parName::AbstractString, forName::AbstractString, year::Integer, d2::AbstractString = "", naToReturn::Real = RETNA)
     G = m.GIS
     defaultNoValue = m.cache.noValue
@@ -202,6 +256,7 @@ function getSTData(m, px::Pixel, parName::AbstractString, forName::AbstractStrin
     return v == defaultNoValue ? Float64(naToReturn) : v
 end
 
+"Spatial multiplier of the time of passage of a forest type in a pixel."
 function getSpModifier(m, px::Pixel, ft::AbstractString)
     ftypes = getForTypeIds(m.MD)
     for i in eachindex(ftypes)
@@ -210,7 +265,11 @@ function getSpModifier(m, px::Pixel, ft::AbstractString)
     msgOut(MSG_CRITICAL_ERROR, "Asked spatial modifier for a forest type that doesn't exist")
 end
 
-"Pixel::getMultiplier()"
+"""
+Multiplier (`tp_multiplier`, `mortCoef_multiplier` or `betaCoef_multiplier`) of a forest type in a pixel and year: from the
+`forData` table if it is in the `modifiersFromTable` setting, else from the spatial layers (1 if there is none).
+The one of the time of passage from the table is multiplied by the spatial multiplier of the pixel.
+"""
 function getMultiplier(m, px::Pixel, multiplierName::AbstractString, forName::AbstractString, year::Integer = DATA_NOW)
     year == DATA_NOW && (year = m.SCD.year)
     multiplierSpVar = multiplierName == "tp_multiplier" ? getSpModifier(m, px, forName) : 1.0
@@ -226,7 +285,7 @@ function getMultiplier(m, px::Pixel, multiplierName::AbstractString, forName::Ab
     end
 end
 
-"Pixel::getPathMortality(): increased mortality due to the pathogens present in the pixel"
+"Additional mortality of a forest type and diameter class due to the pathogens present in the pixel"
 function getPathMortality(m, px::Pixel, forType::AbstractString, dC::AbstractString, year::Integer = DATA_NOW)
     m.cache.usePathogenModule || return 0.0
     initialOptYear = getIntSetting(m, "initialOptYear")
@@ -253,6 +312,7 @@ function getPathMortality(m, px::Pixel, forType::AbstractString, dC::AbstractStr
     return pathMort
 end
 
+"Regeneration area of a forest type in a pixel, in a past year."
 function getPastRegArea(px::Pixel, ft_idx::Integer, year::Integer)
     v = get(px.regArea, year, nothing)
     if v === nothing
@@ -264,14 +324,17 @@ end
 
 # --- layers ---
 
+"True if there is a layer with this name."
 layerExist(G::Gis, name::AbstractString) = haskey(G.layerIndex, name)
 
+"Layer with this name (critical error if it doesn't exist)."
 function getLayer(G::Gis, name::AbstractString)
     i = get(G.layerIndex, name, 0)
     i == 0 && msgOut(MSG_CRITICAL_ERROR, "Layer $name not found. Aborting.")
     return G.layerVector[i]
 end
 
+"Add a layer, filled with the no-value."
 function addLayer!(G::Gis, name::AbstractString, label::AbstractString, isInteger::Bool, dynamicContent::Bool, fullFileName::AbstractString = "", display::Bool = true)
     if layerExist(G, name)
         msgOut(MSG_ERROR, "Layer already exist with that name")
@@ -294,6 +357,7 @@ function addLayer!(G::Gis, name::AbstractString, label::AbstractString, isIntege
     end
 end
 
+"Fill a layer with the no-value."
 function resetLayer!(G::Gis, name::AbstractString)
     if layerExist(G, name)
         fill!(G.values[name], G.noValue)
@@ -302,6 +366,7 @@ function resetLayer!(G::Gis, name::AbstractString)
     msgOut(MSG_ERROR, "I could not reset layer $name as it doesn't exist!")
 end
 
+"Add an item to the legend of a layer."
 function addLegendItem!(G::Gis, name::AbstractString, ID::Integer, label::AbstractString, r::Integer, g::Integer, b::Integer, minV::Real, maxV::Real)
     if !layerExist(G, name)
         msgOut(MSG_ERROR, "Trying to add a legend item to a layer that doesn't exist.")
@@ -317,6 +382,7 @@ function addLegendItem!(G::Gis, name::AbstractString, ID::Integer, label::Abstra
     push!(L.legendItems, LegendItem(ID, String(label), r, g, b, Float64(minV), Float64(maxV)))
 end
 
+"Add several items to the legend of a layer, skipping the ones already there."
 function addLegendItems!(L::Layer, items::Vector{LegendItem})
     toAdd = LegendItem[]
     for it in items
@@ -329,6 +395,7 @@ function addLegendItems!(L::Layer, items::Vector{LegendItem})
     append!(L.legendItems, toAdd)
 end
 
+"Colour (r, g, b) of a value, from the legend of the layer."
 function getColor(G::Gis, L::Layer, v::Float64)
     nocolor = (255, 255, 255)
     v == G.noValue && return nocolor
@@ -346,7 +413,9 @@ end
 
 # --- space initialisation ---
 
+"Text of the first descendant with this name."
 _xmlText(el, name) = (n = findfirst(".//*[local-name()='$name']", el); n === nothing ? "" : nodecontent(n))
+"Boolean value of the first descendant with this name."
 function _xmlBool(el, name)
     c = _xmlText(el, name)
     (c == "false" || c == "falso" || c == "FALSE" || c == "0") && return false
@@ -355,6 +424,7 @@ function _xmlBool(el, name)
     return true
 end
 
+"Create the layers listed in the XML file of the `gisFilename` setting, and the ones of the spatial data folders."
 function initLayers!(m)
     G = m.GIS
     MD = m.MD
@@ -396,6 +466,7 @@ function initLayers!(m)
     initLayersPixelData!(m)
 end
 
+"Create a layer for each file of the spatial data folders (growth and mortality multipliers, spatially explicit forest types, pathogens)."
 function initLayersPixelData!(m)
     G = m.GIS
     MD = m.MD
@@ -479,6 +550,7 @@ function loadLayersDataFromFile!(m)
     end
 end
 
+"Assign to a region its pixels, from the layers `regLev_1` and `regLev_2`."
 function setMyPixels!(m, reg::ModelRegion)
     G = m.GIS
     l1 = G.values["regLev_1"]
@@ -491,8 +563,10 @@ function setMyPixels!(m, reg::ModelRegion)
     end
 end
 
+"Pixels of a region."
 regPixels(m, reg::ModelRegion) = (G = m.GIS; [G.pxVector[i] for i in reg.myPixels])
 
+"Random draws of each pixel: spatial multipliers of the time of passage, and types of expectations."
 function applySpatialStochasticValues!(m)
     MD = m.MD
     getBoolSetting(m, "usePixelData") || return
@@ -532,6 +606,7 @@ function applySpatialStochasticValues!(m)
     end
 end
 
+"Random draw of the risk aversion of the owner of each pixel (0 without `heterogeneousRiskAversion`)."
 function applyStochasticRiskAdversion!(m)
     MD = m.MD
     getBoolSetting(m, "usePixelData") || return
@@ -549,6 +624,7 @@ function applyStochasticRiskAdversion!(m)
     end
 end
 
+"Create the space: pixels, layers and their data, pixels of each region, random draws."
 function setSpace!(m)
     G = m.GIS
     msgOut(MSG_INFO, "Creating the space...")
@@ -578,12 +654,14 @@ function setSpace!(m)
     applyStochasticRiskAdversion!(m)
 end
 
+"Only prints a debug message (in the C++ version it updated the map of the graphical interface)."
 function updateImage(m, layerName::AbstractString)
     # no GUI: we only keep the debug message of the C++ code
     msgOut(MSG_DEBUG, "Update image $layerName...")
     layerExist(m.GIS, layerName) || msgOut(MSG_CRITICAL_ERROR, "Layer not found in Gis::updateImage()")
 end
 
+"Area of each forest type in each pixel, from the land cover layers and the shares of the `reclRules` table."
 function applyForestReclassification!(m)
     G = m.GIS
     MD = m.MD
