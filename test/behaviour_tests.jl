@@ -254,6 +254,16 @@ end
         @test getProdData(B, "polBal_mktDirInt_s", r, p, Y1) == 0
         # the non subsidised region loses market share
         @test getProdData(m, "sc", 11002, p, Y1) < getProdData(B, "sc", 11002, p, Y1)
+        # the owners expect the subsidy too, also with the endogenous Hartman reference: for the same rotation, higher timber
+        # returns of the broadleaved forests (by less than 20%: the local price is lower), no effect on the conifers
+        for (x, b) in ((m, B), (runScenario("t_polSupplySubEndo"), runScenario("t_hartmanEndo")))
+            for (ft, lo, hi) in (("Fut_Feu", 0.05, 0.2), ("Fut_Con", -0.02, 0.02))
+                j = findfirst(==(ft), fts(m))
+                same = [(px, pb) for (px, pb) in zip(regPx(x, r), regPx(b, r)) if px.optDc[j] == pb.optDc[j]]
+                timber(k) = sum(pxs[k].expectedAnnualIncome_timber[j] for pxs in same)
+                @test within(relchange(timber(1), timber(2)), lo, hi)
+            end
+        end
     end
     selected("t_polDemandSub") && @testset "t_polDemandSub" begin
         m = runScenario("t_polDemandSub")
@@ -391,6 +401,24 @@ end
         @test getForData(me, "expReturns", 11001, "", "", Y_END) != getForData(mn, "expReturns", 11001, "", "", Y_END)
         # with pickling part of the harvested carbon stays stored: less penalty for harvesting
         @test getForData(mp, "expReturns", 11001, "", "", Y_END) > getForData(me, "expReturns", 11001, "", "", Y_END)
+        # the pickling payment is the carbon price times the CO2 content of the timber sold at the harvest. Checked on the first
+        # year with a carbon price (known one year in advance), when the pixels are the same with and without pickling
+        for name in ("t_hartmanExo", "t_hartmanEndo")
+            m0, m1 = (runScenario(name; settings = Dict{String,Any}("simulationYears" => 2, "pickling" => f)) for f in (0.0, 1.0))
+            ir = FFSM.getDoubleSetting(m0, "ir")
+            checked = Set{String}()
+            ok = true
+            for r in REGIONS, (p0, p1) in zip(regPx(m0, r), regPx(m1, r)), (j, ft) in enumerate(fts(m0))
+                u = p0.optDc[j] + 1
+                (p1.optDc[j] + 1 == u && p0.expectedAnnualIncome_timber[j] > 0) || continue      # same rotation, timber sold
+                co2 = getForData(m0, "co2content_inventory", r, ft, "", FFSM.DATA_NOW) / 1000      # t/m3
+                vol = getForData(m0, "finalHarvestFlag", r, ft, m0.core.dClasses[u]) * p0.vHa_exp[j][u]
+                payment = FFSM.calculateAnnualisedEquivalent(50 * co2 * vol, p0.cumTp_exp[j][u], ir)
+                ok &= isapprox(p1.expectedAnnualIncome_carbon[j] - p0.expectedAnnualIncome_carbon[j], payment; rtol = 1e-6)
+                push!(checked, ft)
+            end
+            @test ok && "Fut_Con" in checked && "Fut_Feu" in checked
+        end
     end
 
     # --- disturbances ---

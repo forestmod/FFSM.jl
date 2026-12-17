@@ -593,9 +593,21 @@ end
 # Management module
 # ------------------------------------------------------------------------------
 
-function _computeExpectedPrice(curLocPrice, worldCurPrice, worldFutPrice, sl, sa, expCoef)
-    fullExpWPrice = (curLocPrice * (worldFutPrice / worldCurPrice) * sl + worldFutPrice * sa) / (sa + sl)
-    curWPrice = (curLocPrice * sl + worldCurPrice * sa) / (sl + sa)
+"""
+    _computeExpectedPrice(curLocPrice, worldCurPrice, worldFutPrice, pol, polFut, sl, sa, expCoef)
+
+Price a forest owner expects for a primary product, weighted by local supply (`sl`) and exports (`sa`): mean of the
+current price and of the one expected from the future world price, by type of expectations (`expCoef`: 0 adaptive,
+1 full expectations).
+The supply policy (`pol` now, `polFut` at the time of the harvest) multiplies each price once. With full expectations
+the local price follows the world one, and its policy becomes the future one.
+"""
+function _computeExpectedPrice(curLocPrice, worldCurPrice, worldFutPrice, pol, polFut, sl, sa, expCoef)
+    pl = curLocPrice * pol
+    pw = worldCurPrice * pol
+    pwFut = worldFutPrice * polFut
+    fullExpWPrice = (pl * (pwFut / pw) * sl + pwFut * sa) / (sa + sl)
+    curWPrice = (pl * sl + pw * sa) / (sl + sa)
     return curWPrice * (1 - expCoef) + fullExpWPrice * expCoef
 end
 
@@ -760,12 +772,9 @@ function runManagementModule!(m)
                     cumTp_u = px.cumTp_exp[j][u]
                     fy = yint(thisYear + cumTp_u)
                     for pi in eachindex(c.priProducts)
-                        pol_s, plv, plw, sl, sa, expcost = pinfo[pi]
-                        pol_s_fut, worldFutPrice0, expcost_fut = futPrices(pi, fy)
-                        pl = plv * pol_s
-                        worldCurPrice = plw * pol_s * pol_s
-                        worldFutPrice = worldFutPrice0 * pol_s_fut
-                        pw_exp_v[pi] = _computeExpectedPrice(pl, worldCurPrice, worldFutPrice, sl, sa, px.expTypePrices) -
+                        pol_s, pl, worldCurPrice, sl, sa, expcost = pinfo[pi]
+                        pol_s_fut, worldFutPrice, expcost_fut = futPrices(pi, fy)
+                        pw_exp_v[pi] = _computeExpectedPrice(pl, worldCurPrice, worldFutPrice, pol_s, pol_s_fut, sl, sa, px.expTypePrices) -
                                        _computeExpectedCost(expcost, expcost_fut, px.expTypePrices)
                     end
                     # timber value of the ft/dc: share-weighted allocation of its volume to the products (the best product when all shares are 1)
@@ -784,7 +793,7 @@ function runManagementModule!(m)
                             raw_amount_carbon += carbonPayment_y * (1 + ir)^(cumTp_u - y)
                             y += 1
                         end
-                        raw_amount_carbon += pickling * carbonPrice_y * finalHarvestFlag * vHa * usedShare
+                        raw_amount_carbon += pickling * carbonPrice_y * co2content_inventory * finalHarvestFlag * vHa * usedShare
                     end
                     anualised_amount_carbon = calculateAnnualisedEquivalent(raw_amount_carbon, cumTp_u, ir)
                     anualised_amount += anualised_amount_carbon
@@ -851,21 +860,19 @@ function runManagementModule!(m)
                         end
                         vHa = px.vHa_exp[j][u]
                         finalHarvestFlag = gfd(m, "finalHarvestFlag", regId, ft, dc)
-                        for (pi, pp) in enumerate(c.priProducts)
-                            pl = gpd(m, "pl", regId, pp)
-                            worldCurPrice = gpd(m, "pl", WL2, pp)
-                            worldFutPrice = gpd(m, "pl", WL2, pp, yint(thisYear + cumTp_u))
-                            sl = gpd(m, "sl", regId, pp)
-                            sa = gpd(m, "sa", regId, pp)
-                            pw_exp_v[pi] = _computeExpectedPrice(pl, worldCurPrice, worldFutPrice, sl, sa, px.expTypePrices) -
-                                           _computeExpectedCost(pinfo[pi][6], futPrices(pi, yint(thisYear + cumTp_u))[3], px.expTypePrices)
+                        fy = yint(thisYear + cumTp_u)
+                        for pi in eachindex(c.priProducts)
+                            pol_s, pl, worldCurPrice, sl, sa, expcost = pinfo[pi]
+                            pol_s_fut, worldFutPrice, expcost_fut = futPrices(pi, fy)
+                            pw_exp_v[pi] = _computeExpectedPrice(pl, worldCurPrice, worldFutPrice, pol_s, pol_s_fut, sl, sa, px.expTypePrices) -
+                                           _computeExpectedCost(expcost, expcost_fut, px.expTypePrices)
                         end
                         # as in the non-Hartman case: share-weighted allocation of the volume to the products
                         # (the C++ code added the pickling term once for each obtainable product)
                         timberValue, usedShare = shareWeightedTimberValue(pw_exp_v, view(appm, :, j, u))
                         raw_amount = finalHarvestFlag * timberValue * vHa
                         anualised_amount_timber = calculateAnnualisedEquivalent(raw_amount, cumTp_u, ir)
-                        raw_amount_carbon += pickling * carbonPrice_y * finalHarvestFlag * vHa * usedShare
+                        raw_amount_carbon += pickling * carbonPrice_y * co2content_inventory * finalHarvestFlag * vHa * usedShare
                         anualised_amount_carbon = calculateAnnualisedEquivalent(raw_amount_carbon, cumTp_u, ir)
                         anualised_amount = anualised_amount_timber + anualised_amount_carbon
                         if anualised_amount >= expReturns_hartman

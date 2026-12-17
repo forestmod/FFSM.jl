@@ -39,6 +39,11 @@ using StableRNGs: StableRNG
     @test net(100.0, 20.0) ≈ 79.0 rtol = 1e-5
     @test all(0 < net(pc, 20.0) < 0.03 for pc in (0.0, 10.0, 21.0))          # price lower than, or equal to, the costs
     @test issorted([net(pc, 20.0) for pc in 0.0:0.5:100.0])
+    # price expected by the forest owners: with a constant policy and world price, the policy multiplies it once for any type of expectations
+    price(pol, polFut, pwFut, e) = FFSM._computeExpectedPrice(100.0, 60.0, pwFut, pol, polFut, 1.2, 0.6, e)
+    @test all(price(pol, pol, 60.0, e) ≈ pol * (100.0 * 1.2 + 60.0 * 0.6) / 1.8 for pol in (0.8, 1.0, 1.2), e in (0.0, 0.5, 1.0))
+    @test price(1.2, 1.0, 90.0, 1.0) ≈ 1.5 * price(1.0, 1.0, 60.0, 0.0)      # full expectations: only the future policy and price
+    @test price(1.2, 1.0, 90.0, 0.0) ≈ 1.2 * price(1.0, 1.0, 60.0, 0.0)      # adaptive expectations: only the current ones
     # actual volume by unit of composite supply: the same as from the quantities, at any supply level
     let pl = 80.0, pw = 60.0, t1 = 0.3, eta = -2.0
         for sl in (5.0, 1e-6)

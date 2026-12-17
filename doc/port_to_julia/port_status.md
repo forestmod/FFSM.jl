@@ -141,7 +141,7 @@ debug pixel values, and ASCII/png maps.
 ## 6. Deliberate deviations from the C++ code
 
 The port reproduces the C++ behaviour, including its quirks (listed in `ffsmj/README.md`). The
-exception is:
+exceptions are:
 
 | Case | C++ | Julia |
 |---|---|---|
@@ -158,6 +158,13 @@ Bugs found during the port and fixed in **both** versions:
 | `getPastRegArea` for a year that is not registered | Error message, then an undefined return value | Error message, returns 0 |
 | `setTimedData` for a year before the initial year | Infinite loop (unsigned arithmetic) | Critical error |
 | `getTimedData` for a year before the initial year | Returned the *last* value (unsigned comparison). Never happens in the current model (checked on all the test scenarios and `debug`/`default`) | Returns the first value, with a warning |
+
+Errors of the C++ code fixed only in Julia (no effect without a supply policy, or with `pickling` = 0):
+
+| Case | C++ | Julia |
+|---|---|---|
+| Supply policy (`pol_mktDirInt_s`) in the returns expected by the forest owners | Applied twice to the current world price; ignored in the final choice with `flagHartman = ENDO` | Applied once to each price, also with `ENDO` |
+| `pickling` payment at the harvest | Carbon price times the m³ sold | Carbon price times the CO₂ content of the timber sold (`co2content_inventory`) |
 
 ## 7. Validation done
 

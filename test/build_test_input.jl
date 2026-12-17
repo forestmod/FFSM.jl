@@ -125,6 +125,8 @@ function scenarios()
     add("t_hartmanExo", "Hartman payments with exogenous reference (EXO), carbon price 50"; settings = [st("flagHartman", "EXO"; region = "11000")], prodData = [("carbonPrice", "11000", "", "", ts(0, 50))])
     add("t_hartmanEndo", "Hartman payments with endogenous (BAU) reference (ENDO), carbon price 50"; settings = [st("flagHartman", "ENDO"; region = "11000")], prodData = [("carbonPrice", "11000", "", "", ts(0, 50))])
     add("t_pickling", "Hartman EXO payments with pickling factor 0.5"; settings = [st("flagHartman", "EXO"; region = "11000"), st("pickling", 0.5)], prodData = [("carbonPrice", "11000", "", "", ts(0, 50))])
+    add("t_polSupplySubEndo", "As t_hartmanEndo, with the supply subsidy of t_polSupplySub"; settings = [st("flagHartman", "ENDO"; region = "11000")],
+        prodData = [("carbonPrice", "11000", "", "", ts(0, 50)), ("pol_mktDirInt_s", "11001", "hardWRoundW", "", ts(1, 1.2))])
     # --- disturbances ---
     add("t_windstorm", "Windstorm in 2016 in region 11001 (additional mortality maps)"; settings = [st("spatialDataSubfolder", "gis/tests/windstorm"), st("minShareDeathIn", 0.05)])
     add("t_windstormSto", "Windstorm with dead timber usable for 4 years and halved supply elasticity to dead timber";
